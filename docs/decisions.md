@@ -184,3 +184,36 @@ Options: (a) raw V4L2: `open`, `ioctl` (`VIDIOC_S_FMT`, `REQBUFS`, `QBUF`/`DQBUF
 Decision: (a)
 Why: We get the kernel's per-buffer timestamp and full control over buffer count and format, so latency is measured correctly. It also shows the Linux interfaces the course is about. (b) is ~10 lines but hides the buffers and timestamps.
 Consequences: ~150–200 lines of capture code. MJPEG frames are decoded with `cv::imdecode` (imgcodecs + jpeg). OpenCV's `v4l support` stays off. We still need to check whether the V4L2 buffer timestamp is CLOCK_MONOTONIC (flag `V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC`).
+
+## D-023: Our own rootfs overlay in br2-external, added after the lecturer's
+Date: 2026-12-24 · Stage: 1
+Context: The product needs its own files in the image (`camera.conf` for uvcvideo, cron/rsyslog/logrotate configs, later the init script). The lecturer's overlay `board/raspberrypi/logtel-overlay` already provides Wi-Fi/network files.
+Options: (a) put our files into the lecturer's overlay  (b) our own overlay folder, listed after the lecturer's in `BR2_ROOTFS_OVERLAY`  (c) a post-build script that writes the files
+Decision: (b): `BR2_ROOTFS_OVERLAY="board/raspberrypi5/logtel-overlay $(BR2_EXTERNAL_FACETRACKER_PATH)/board/rootfs-overlay"`.
+Why: (a) edits Buildroot's files (against C-01) and mixes our files with the lecturer's. (c) hides plain files inside a script. With (b), our files are visible in br2-external, and the `$(BR2_EXTERNAL_..._PATH)` variable keeps the path machine-independent.
+Consequences: Overlays are copied in list order, so if both have the same file, ours wins (it's copied last). First file: `etc/modules-load.d/camera.conf` (`uvcvideo`), which replaces the by-hand fix on the Pi.
+
+## D-024: Logs stay in RAM (/var/log → /tmp tmpfs)
+Date: 2026-12-24 · Stage: 1
+Context: In this image `/var/log` is a symlink to `/tmp`, which is a tmpfs (RAM).
+Options: (a) keep the logs in RAM  (b) write them to the SD card (e.g. `/var/log-persist/`)
+Decision: (a)
+Why: No SD-card wear, fast writes, and no corrupted files after a power cut. Rotation (D-012) caps the size, so RAM use stays small. It's the Buildroot default, so there's nothing to change.
+Consequences: Logs are lost on reboot. For the verification tests, copy `timing.csv`/`tracker.log` off with `scp` before rebooting. Boot-time measurements (NFR-03) are read in the same boot.
+
+## D-025: Override Buildroot's /etc/logrotate.conf in our overlay
+Date: 2026-12-24 · Stage: 1
+Context: Buildroot's `package/logrotate/logrotate.conf` rotates `/var/log/messages` and then runs `killall -HUP syslogd`. With rsyslog there's no `syslogd` process, so rsyslogd would keep writing into the renamed file and `messages` would grow until RAM runs out.
+Options: (a) our own copy in the overlay, signalling `rsyslogd`  (b) leave it and fix only our own log files
+Decision: (a). Same content as Buildroot's file, with `syslogd` → `rsyslogd`. Our files are rotated by `etc/logrotate.d/facetracker` (1M × 5, gzip, HUP rsyslogd).
+Why: A long-running device must not fill its RAM with logs. An overlay file replaces the package's file without editing Buildroot (C-01).
+Consequences: If Buildroot's logrotate.conf changes in a future version, our copy won't follow it. Cron: BusyBox crond reads `/etc/cron/crontabs` (`CONFIG_FEATURE_CROND_DIR="/etc/cron"`, on the rootfs), so only `etc/cron/crontabs/root` is needed. The `/etc/default/crond` planned in CLAUDE.md §3 is unnecessary.
+
+## D-026: Our own config.txt with the Pi 5 PWM overlay
+Date: 2026-12-24 · Stage: 1
+Context: Hardware PWM on GPIO12/13 (D-005) must be switched on by a device-tree overlay in the firmware's `config.txt`. The Pi 5's GPIOs come from the RP1 chip, so Pi 4 instructions may not apply.
+Options (file): (a) edit the course file `board/raspberrypi/config_5.txt`  (b) our own `br2-external/board/config.txt`, selected with `BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE`
+Options (overlay): (a) `pwm-2chan` with pins 12/13  (b) `pwm-pio` (RP1's programmable I/O block; any pin)  (c) software PWM (`pwm-gpio`)
+Decision: (b) for the file, a copy of the course file plus one line; (a) for the overlay: `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`.
+Why: The course file itself says "You should override this file using BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE", and C-01 keeps us out of Buildroot's files. On the Pi 5, `pwm-2chan` has no Pi 5 replacement in `overlay_map.dts`. Its `&pwm` target resolves to `rp1_pwm0` (bcm2712-rpi.dtsi), and its `&gpio` target to `rp1_gpio`. RP1's pinctrl driver (`pinctrl-rp1.c`) maps legacy function 4 (alt0) on GPIO12/13 to `pwm0`. The kernel has `CONFIG_PWM_RP1=y`, and `pwm-2chan.dtbo` is already installed in the boot partition's `overlays/`. It's a real hardware PWM, so there's no timing jitter from software, unlike (c). (b) is meant for pins without hardware PWM.
+Consequences: Expected on the Pi: `/sys/class/pwm/pwmchipN` for RP1 PWM0 (4 channels: GPIO12 = channel 0, GPIO13 = channel 1). The exact N must be checked on the board, not assumed. The i2c line from the course exercise is kept (harmless; not used).

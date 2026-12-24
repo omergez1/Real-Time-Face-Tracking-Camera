@@ -1,0 +1,22 @@
+# Raspberry Pi 5 firmware configuration for the face tracker (D-026).
+# Read by the Pi firmware from the boot partition *before* Linux starts.
+# Based on the course file board/raspberrypi/config_5.txt; installed via
+# BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE.
+
+# Kernel image to boot. post-image.sh also reads this line, so keep it.
+kernel=Image
+
+# Disable overscan assuming the display supports displaying the full resolution
+disable_overscan=1
+
+# Enable UART0 for serial console on ttyAMA0 (minicom)
+dtparam=uart0=on
+enable_rp1_uart=1
+
+# Enable I2C (from the course i2c exercise; not used by the face tracker)
+dtparam=i2c_arm=on
+
+# Hardware PWM for the servos (D-005): RP1 PWM0 channel 0 on GPIO12 (pan, pin 32)
+# and channel 1 on GPIO13 (tilt, pin 33). func=4 is the legacy number for "alt0";
+# RP1's pinctrl maps alt0 on GPIO12/13 to pwm0. Appears as /sys/class/pwm/pwmchipN.
+dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4
