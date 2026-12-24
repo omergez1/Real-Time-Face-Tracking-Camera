@@ -1,0 +1,6 @@
+# The lecturer's Buildroot tree: we only change its configuration, and the
+# resulting defconfig/fragments are saved into br2-external/ (see D-016, D-017).
+rpi-buildroot-2026.08/
+
+# CMake build directories (native tests and cross builds)
+app/build*/

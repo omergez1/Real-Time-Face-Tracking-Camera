@@ -1,0 +1,143 @@
+# Decision log — Real-Time Face Tracking Camera
+
+One entry per real design decision, written when it is made.
+D-001 … D-015 were made before/at the PDR and recorded in the first session.
+
+---
+
+## D-001: YuNet is the only face detector; Haar cascade is a fallback
+Date: 2026-12-21 · Stage: PDR
+Context: We need face detection on the Pi 5 CPU (no accelerator, C-04) at ≥ 10 frames/s (FR-10).
+Options: (a) Haar cascade (`cv::CascadeClassifier`)  (b) YuNet CNN (`cv::FaceDetectorYN`)  (c) a larger DNN detector / external framework
+Decision: (b) YuNet; (a) only if YuNet cannot meet FR-10, and only after discussing it.
+Why: YuNet is a small CNN (~230 KB model) that runs fast on a CPU. It handles head angle and lighting better than Haar, and it's built into OpenCV, so we need no extra framework.
+Consequences: OpenCV needs the dnn and objdetect modules; the ONNX model goes into the rootfs.
+
+## D-002: USB UVC webcam instead of the Raspberry Pi Camera Module 3
+Date: 2026-12-21 · Stage: PDR
+Context: The camera sits on a moving pan/tilt bracket and must work with standard kernel drivers (C-02).
+Options: (a) Camera Module 3 (CSI ribbon, libcamera)  (b) USB UVC webcam (`uvcvideo`, V4L2)
+Decision: (b)
+Why: A round USB cable bends with the movement more easily than a flat CSI ribbon. UVC uses the standard `uvcvideo` driver and a plain V4L2 `/dev/video0`, without the libcamera stack.
+Consequences: The frames are probably MJPEG, which costs some CPU to decode. Frame timing goes through USB. `uvcvideo` must be loaded at boot because there is no mdev/udev.
+
+## D-003: MG90S metal-gear servos instead of SG90
+Date: 2026-12-21 · Stage: PDR
+Context: The servos carry the camera and make many small corrections during tracking.
+Options: (a) SG90 (plastic gears)  (b) MG90S (metal gears)
+Decision: (b)
+Why: Metal gears survive constant movement and a stall at the limits better. Same size, pulse format and bracket fit as the SG90, with slightly more torque.
+Consequences: A slightly higher current draw (part of the reason for D-004).
+
+## D-004: Separate 5 V 3 A servo supply with a 470 µF bulk capacitor
+Date: 2026-12-21 · Stage: PDR
+Context: Servo current spikes (~1 A) can make the supply voltage dip. A dip on the Pi's own supply could reset the Pi (C-08).
+Options: (a) power the servos from the Pi's 5 V pin  (b) a separate supply  (c) a separate supply plus a bulk capacitor
+Decision: (c). Ground is shared with the Pi; servo 5 V is not connected to the Pi.
+Why: This keeps servo noise off the Pi. The capacitor supplies current during a spike until the supply reacts (~100 µs): C = I·Δt/ΔV ≈ 1 A·100 µs / 0.25 V ≈ 400 µF → 470 µF. A shared ground gives the PWM signal its reference.
+Consequences: More wiring. The capacitor's polarity and voltage rating (10 V > 5 V) must be correct.
+
+## D-005: Hardware PWM through sysfs, no custom kernel driver
+Date: 2026-12-21 · Stage: PDR
+Context: The servos need a stable 50 Hz pulse of 0.5–2.5 ms. No custom kernel drivers are allowed (C-02).
+Options: (a) software PWM from a user-space thread  (b) hardware PWM through `/sys/class/pwm` (enabled by a device-tree overlay)  (c) an external PWM board (e.g. PCA9685 over I2C)
+Decision: (b). Pins GPIO12 (pan) and GPIO13 (tilt) are preferred; other PWM-capable pins are acceptable if the Pi 5 overlay check favours them.
+Why: The hardware generates the pulses, so scheduling jitter doesn't reach the servos. It uses an existing kernel interface and plain file I/O, and needs no extra parts.
+Consequences: The overlay line and `pwmchipN` number must be verified on the Pi 5 (RP1) in Stage 1.
+
+## D-006: Three threads with a newest-frame-only handoff
+Date: 2026-12-21 · Stage: PDR
+Context: Face detection is slow and its time varies; servo control must run at a fixed rate.
+Options: (a) a single loop (capture → detect → move)  (b) 3 threads (Capture, Vision, Control) with queues  (c) 3 threads where each handoff slot holds only the newest data
+Decision: (c)
+Why: Separating slow vision from the fixed-rate control loop keeps the 20 ms loop steady. Keeping only the newest frame means Vision never works on stale frames and latency can't build up in a queue.
+Consequences: Frames are dropped when Vision is slower than the camera (intended). The shared slots need a mutex or safe atomics.
+
+## D-007: PID runs only on new face offsets; the 50 Hz loop interpolates between them
+Date: 2026-12-21 · Stage: PDR
+Context: Detections arrive at ~10–15/s, but the servos take a new pulse every 20 ms.
+Options: (a) run the PID every 20 ms on the last known offset  (b) run the PID only when a new offset arrives, and rate-limit movement toward the target every 20 ms
+Decision: (b)
+Why: With (a), the same old error would be corrected several times, causing overshoot. With (b), each measurement is used once, and the motion between measurements is smooth, which means less motion blur and better detection.
+Consequences: Control needs a "new data" sequence number to detect fresh offsets.
+
+## D-008: Tune P first; add I or D only if tests need them
+Date: 2026-12-21 · Stage: PDR
+Context: The control law is θ_cmd += Kp·e (image-based visual servoing).
+Options: (a) full PID from the start  (b) P-only first, add I/D only if measured behaviour requires it
+Decision: (b), starting with Kp ≈ 0.03–0.05 °/px (the full-correction value would be ≈ 0.094 °/px).
+Why: Adding Δθ to the commanded angle already acts as an integrator, so P alone gives zero steady-state error for a still face. D amplifies bounding-box noise. A low gain keeps phase margin despite the capture→detect→move delay.
+Consequences: Tracking a fast-moving face may lag; we accept that unless tests show it's a problem.
+
+## D-009: ±10 % dead zone around the image centre
+Date: 2026-12-21 · Stage: PDR
+Context: Bounding-box noise would otherwise make the servos hunt around the centre.
+Options: (a) no dead zone  (b) ±10 % dead zone  (c) a filter on the offset
+Decision: (b)
+Why: It's simple and stops jitter; a face within 10 % of the centre is "centred enough" for this product.
+Consequences: There's a small permanent offset within the dead zone, which is acceptable.
+
+## D-010: 8-position snake search with ~0.2 s settle
+Date: 2026-12-21 · Stage: PDR
+Context: The camera must find a face anywhere in its range; a full sweep must take ≤ 10 s (NFR-02).
+Options: (a) a continuous sweep while detecting  (b) discrete positions: move, settle, detect
+Decision: (b): 4 pan × 2 tilt positions in snake order, wrapping around, with ~0.2 s settle before analysing (FR-03).
+Why: Frames taken while moving are blurred. Snake order minimises travel between positions. 8 × ~1 s fits NFR-02.
+Consequences: A face that appears between positions is found on a later visit.
+
+## D-011: Keep the current target, otherwise take the largest face
+Date: 2026-12-21 · Stage: PDR
+Context: YuNet can return several faces (FR-05).
+Options: (a) always take the largest  (b) keep the face closest to the previous target, else the largest  (c) identity recognition (SFace)
+Decision: (b)
+Why: (a) would jump between people of similar size. (c) adds a second model and CPU cost. Geometric continuity is enough to "keep the same target".
+Consequences: If two faces cross each other, the target may switch.
+
+## D-012: Standard syslog + rsyslog + logrotate instead of a logger thread
+Date: 2026-12-21 · Stage: PDR (lecturer's note)
+Context: We must log states, errors and per-frame timing (FR-08, FR-09).
+Options: (a) our own logger thread writing files  (b) libc `syslog()` → rsyslogd (local0 for states, local1 for timing CSV), rotated by logrotate from cron
+Decision: (b)
+Why: The lecturer required the standard Linux logging service. It's less code, and rotation/file handling are done by standard tools.
+Consequences: rsyslog replaces BusyBox syslogd (only one daemon may own `/dev/log`). logrotate needs a cron entry kept in the rootfs overlay, because `/var/spool` is in tmpfs.
+
+## D-013: The Control thread never calls syslog() in its loop
+Date: 2026-12-21 · Stage: PDR
+Context: `syslog()` sends to `/dev/log` and can block if rsyslogd is slow.
+Options: (a) log from Control  (b) Control publishes timestamps, Vision logs them  (c) a lock-free ring buffer plus a reader thread
+Decision: (b). Control calls syslog only on a fault.
+Why: It keeps the 20 ms real-time loop free of blocking I/O with almost no extra code.
+Consequences: Timing lines are written one frame late, which is acceptable.
+
+## D-014: Timing requirements are judged by p99 (max also reported)
+Date: 2026-12-21 · Stage: PDR
+Context: Linux is soft real-time here; rare outliers happen.
+Options: (a) max  (b) p99  (c) mean
+Decision: (b), with max reported alongside.
+Why: Max would fail on one rare outlier; mean hides bad tails. p99 shows typical worst behaviour honestly.
+Consequences: Enough samples are needed (≥ 60 s tracking, 10 min jitter test).
+
+## D-015: V-model verification
+Date: 2026-12-21 · Stage: PDR
+Context: Every requirement must be shown to be met.
+Options: (a) only end-to-end testing  (b) V-model: unit tests (PC) ↔ detailed design, integration tests (hardware, every stage) ↔ architecture, system tests ↔ requirements
+Decision: (b), using the methods Inspection, Demonstration and Test.
+Why: Errors are found at the level where they are cheapest to fix, and every requirement has a matching test.
+Consequences: Logic modules (PID, clamping, mapping, state machine, target selection) must not depend on hardware, so they can be unit-tested on the PC.
+
+## D-016: Repository layout: our files beside the Buildroot tree, Buildroot not tracked
+Date: 2026-12-21 · Stage: 0
+Context: The lecturer's Buildroot tree (`rpi-buildroot-2026.08/`) is in the project folder. We need a git repo for our own work.
+Options: (a) a git repo in `final-project/` that ignores the Buildroot tree  (b) a separate `face-tracker/` repo next to Buildroot
+Decision: (a): `docs/`, `app/`, `br2-external/` beside `rpi-buildroot-2026.08/`. `.gitignore` excludes the Buildroot tree.
+Why: One folder for the whole project, and BR2_EXTERNAL is a short relative path (`../br2-external`). The repo holds only what is ours, so it stays small.
+Consequences: Everything needed to rebuild the product must live in `br2-external/` (D-017), not inside the Buildroot tree.
+
+## D-017: Buildroot is changed only through configuration; the product defconfig lives in br2-external
+Date: 2026-12-21 · Stage: 0
+Context: C-01 allows only package and kernel configuration changes. The final product must be reproducible from our files (§2a).
+Options: (a) edit files inside the Buildroot tree  (b) change only the config (menuconfig, kernel config) and save the result into br2-external
+Decision: (b). The product defconfig starts from the current `.config`. After every config change, run
+`make savedefconfig BR2_DEFCONFIG=<path>/br2-external/configs/<name>_defconfig` so git tracks it. Our kernel changes go into our own config fragment in br2-external (details decided at the first kernel change).
+Why: It respects the course rules, and anyone can rebuild the product from the defconfig plus br2-external.
+Consequences: `BR2_DEFCONFIG` must always be given explicitly: the current `.config` still points to an old path (`/home/student/projects/buildroot/.../trn_raspberrypi5_defconfig`). Open item: the Pi runs kernel `6.12.61-v8-16k`, but the current config uses a 4 KB page-size fragment. We need to check whether the SD image was built from this `.config`.

@@ -1,0 +1,494 @@
+# CLAUDE.md — Real-Time Face Tracking Camera (Raspberry Pi 5, Buildroot)
+
+This file is the project brief for Claude Code. Read all of it before doing anything.
+Section 1 is the most important part of this file.
+
+---
+
+## 1. How we work together (read this first)
+
+I am **Omer**, the student and the **architect** of this project (Embedded Linux Bootcamp,
+lecturer: Allon Herman). You write the code. I must understand **every** design and
+architecture decision and **every** line of code well enough to explain and defend it
+to the lecturer. A working project that I don't understand is a failed project.
+
+### Rules
+
+1. **Plan before you build.** For every step: explain what we're about to do and why,
+   show the plan, and **wait for my OK** before writing code or changing configuration.
+   Don't chain several steps on your own.
+2. **Every decision comes with its reasoning.** When there is a choice (library, data
+   structure, thread design, config option, file layout), tell me:
+   - what we're deciding,
+   - the options (usually 2–3),
+   - the trade-offs of each,
+   - what you recommend and **why**,
+   then let me choose. If I don't understand, explain differently. Don't just repeat it.
+3. **Small steps.** One module or one feature at a time, small enough that I can read the
+   whole diff. No big rewrites in one go.
+4. **Walk me through the code after writing it.** Go through it section by section:
+   what each part does, why it's written that way, and what would break if it were
+   done differently. Point out the Linux or C++ concepts it uses (e.g. `ioctl`,
+   `mmap`, `clock_nanosleep`, `SCHED_FIFO`, condition variables, RAII).
+5. **Check my understanding.** At the end of each stage, ask me 2–3 short questions
+   about what we built (the kind the lecturer could ask). If my answer is wrong or weak,
+   explain again.
+6. **Keep a decision log** in `docs/decisions.md` (format in section 12). Add an entry
+   for every real design decision, in plain words, at the moment we decide it.
+7. **Code must be readable over clever.** Clear names, short functions, comments that
+   explain *why* (not what). No tricks I can't explain.
+8. **Ask when something is unclear.** Don't guess about hardware, wiring, or anything
+   on the Pi. If you need me to run a command on the Pi (via serial/minicom or SSH),
+   give me the exact command and tell me what output to expect and why.
+9. **Respect the course rules** (constraint C-01, section 4): on the lecturer's Buildroot
+   image I may only **add/remove packages and change kernel configuration**. No other
+   changes to the Buildroot tree itself. No custom kernel drivers (C-02).
+10. **Language:** explain in English. Code, comments and docs in English.
+11. **Never do destructive things without asking:** writing to the SD card / block devices,
+    `make clean` / `distclean` in Buildroot (a full rebuild takes long), deleting files,
+    force-pushing git.
+
+### When you start a session
+
+- Read this file and `docs/decisions.md`.
+- Tell me in 2–3 lines where we are (which stage, what's done, what's next).
+- Propose the next small step and wait for my OK.
+
+---
+
+## 2. The project in one paragraph
+
+A pan/tilt camera on a Raspberry Pi 5. On power-up it **searches** its surroundings for a
+human face by sweeping two servos through a set of positions. When it **detects** a face
+it **tracks** it: a real-time control loop moves the servos to keep the face centred in
+the image while the person moves. If the face is lost for 2 s it goes back to searching.
+Everything runs on the course's **Buildroot** Linux image, written in **C++**, with
+**OpenCV 4 (YuNet face detector)** for vision, **V4L2** for the USB camera, and
+**hardware PWM through sysfs** for the servos. No AI in the cloud, no custom kernel drivers.
+
+The project began as an AI voice robot. The lecturer asked me to cut it down to face
+tracking only, so ignore any older material about voice, LLMs, microphones or speakers.
+
+---
+
+## 2a. The end goal: a product, not just a working Pi
+
+Think of it as if we sell this camera to a client. The **final deliverable is a ready-to-build
+Buildroot configuration for the product**: the defconfig, package list, kernel options, rootfs
+overlay (config files, init scripts), the device-tree/`config.txt` setup, and our app as a
+Buildroot package. Anyone runs `make` and gets an SD-card image that boots straight into face
+tracking, with no manual steps.
+
+Consequences:
+- **Everything must be reproducible from the project files.** A fix done by hand on the Pi
+  (editing a file, running `modprobe`) is only an experiment. Once it works, it must go into
+  the BR2_EXTERNAL tree / config, and I must be told where it went and why.
+- The Pi currently runs the lecturer's Buildroot image, which may lack packages we need. We
+  extend that configuration; we don't build from scratch.
+
+## 3. Status
+
+- **PDR (preliminary design review) done.** The lecturer approved, with notes that are
+  already applied: NFR-01..03 with numbers became FR-10..12, the old "start at boot"
+  FR-01 was removed, and the self-made Logger thread was replaced with standard Linux
+  logging (syslog, section 9).
+- **All hardware parts have arrived.** Confirm with me at the first session whether
+  anything differs from section 6.
+- **Camera driver at boot: works (done by hand on the Pi, not yet in the project files).**
+  `/etc/modules-load.d/camera.conf` containing `uvcvideo` was created on the Pi; after reboot
+  `S11modules` loads it (dmesg at ~2.9 s: `registered new interface driver uvcvideo`). Plugging the
+  camera in while running gives `/dev/video0` (video) and `/dev/video1` (metadata). **To do:** move
+  `camera.conf` into the BR2_EXTERNAL rootfs overlay.
+- Camera identity: USB ID `1d6c:0103`, product "webcam" (generic), **UVC 1.00**, USB 2.0 high-speed.
+  Supported formats/sizes not yet checked (`v4l2-ctl --list-formats-ext`, needs libv4l utils).
+- Kernel: **6.12.61-v8-16k** (Pi 5 build, 16 KB pages).
+- **No application code yet.**
+- **Init system checked: BusyBox init** (`/sbin/init -> ../bin/busybox`). Current `/etc/init.d/`:
+  `S01seedrng S01syslogd S02klogd S02sysctl S11modules S35wlanModules S40network S50crond S50dropbear rcS rcK`.
+  What that means:
+  - `rcS`/`rcK` run the `S??*` scripts in name order at boot/shutdown. Our app will get its own
+    script (e.g. `S90facetracker`) so it starts after logging and modules.
+  - `S01syslogd`/`S02klogd`: BusyBox syslogd is running now. **rsyslog will replace it**. Make
+    sure only one syslog daemon owns `/dev/log` (check what Buildroot does with these scripts
+    when rsyslog is enabled, and explain it to me).
+  - `S11modules`: loads modules from a list at boot. **Use it to load `uvcvideo`** (there is no
+    mdev/udev, so nothing auto-loads the driver when the camera appears). Read the script to
+    find which file it reads (e.g. `/etc/modules-load.d/*.conf` or `/etc/modules`).
+    **Checked:** it runs `modprobe` for every line of every `/etc/modules-load.d/*.conf`
+    (the lecturer already has `i2c.conf` there). So the plan is a rootfs-overlay file
+    `etc/modules-load.d/camera.conf` containing `uvcvideo`.
+  - `S35wlanModules`: the lecturer's Wi-Fi script. Don't touch it.
+  - `S50crond`: **cron already runs**, so logrotate only needs a cron entry. The script starts
+    BusyBox `crond -f $CROND_ARGS` and sources `/etc/default/crond` if it exists. By default
+    crond reads `/var/spool/cron/crontabs/root`, but **checked: `/var/spool -> ../tmp`**, so a
+    crontab there is lost at every boot. Plan (rootfs overlay):
+    `/etc/default/crond` → `CROND_ARGS="-c /etc/cron/crontabs"` and
+    `/etc/cron/crontabs/root` → `0 * * * * /usr/sbin/logrotate /etc/logrotate.conf`.
+  - `v4l2-ctl` is **not** installed yet (comes with the libv4l utils package).
+  - `S50dropbear`: the **SSH server is dropbear**; scp/ssh deploys work.
+
+---
+
+## 4. Constraints
+
+| ID | Constraint |
+|---|---|
+| C-01 | Course platform: Raspberry Pi 5 (4 GB), the lecturer's Buildroot image, C/C++. Changes limited to packages and kernel configuration. |
+| C-02 | No custom kernel drivers. Hardware is accessed only through existing kernel interfaces (V4L2, PWM sysfs). |
+| C-03 | Schedule: about 6 weeks, one developer. |
+| C-04 | CPU-only processing: no neural accelerator; face detection runs on the CPU within 4 GB RAM. |
+| C-05 | Servo range: pan ≈ 180°, tilt ≈ 90–120° (limited by the bracket); exact limits measured in calibration. |
+| C-06 | Payload: the bracket fits small camera boards (≈ 28×28 mm); servo torque limits camera weight; the cable must bend with the movement. |
+| C-07 | Camera: at most 30 frames/s, ≈ 60° horizontal field of view. |
+| C-08 | Electrical: the servos need their own 5 V 3 A supply (not from the Pi). 3.3 V PWM logic. |
+
+---
+
+## 5. Requirements
+
+### Functional — "The system shall…"
+
+| ID | Requirement |
+|---|---|
+| FR-01 | Capture 640×480 frames from the USB camera |
+| FR-02 | Search: sweep the calibrated pan (180°) and tilt (90°–120°) range |
+| FR-03 | Wait for the servos to settle before analysing a search frame |
+| FR-04 | Detect human faces in the analysed frames |
+| FR-05 | Track the largest face when several are visible, and keep tracking the same target |
+| FR-06 | Track: move the servos to keep the face centred |
+| FR-07 | Return to Search after 2 s without a face |
+| FR-08 | Log per-frame timing (capture, detection, command) through syslog |
+| FR-09 | Log every state change and error through syslog |
+| FR-10 | Process at least 10 frames/s in Track mode |
+| FR-11 | Send the servo command ≤ 150 ms after frame capture |
+| FR-12 | Run the servo control loop every 20 ms |
+
+### Non-functional
+
+| ID | Requirement | Level | Rationale |
+|---|---|---|---|
+| NFR-01 | Frontal face detected at 0.5–2 m in indoor lighting | SHALL | A face is ~50 px wide at 2 m; too small beyond ~3 m |
+| NFR-02 | One full search sweep ≤ 10 s | SHALL | ~8 positions × ~1 s (move, settle, detect) |
+| NFR-03 | Running ≤ 30 s after power-on | SHOULD | A standalone device should be ready soon after plug-in |
+
+Notes:
+- Timing requirements (FR-10/11/12) are measured as **p99** (99th percentile of the
+  samples), not max: this is soft real-time on Linux, so a rare outlier is reported
+  (we also report max) but doesn't fail the requirement.
+- Auto-start at boot is still part of the final product (the deck says "it starts
+  automatically on power-up"), it's just not a numbered FR anymore.
+
+---
+
+## 6. Hardware
+
+| Part | Details |
+|---|---|
+| Board | Raspberry Pi 5, 4 GB (Cortex-A76 ×4, 2.4 GHz; RP1 I/O chip). Official 27 W USB-C supply. Active cooler (optional). microSD 32 GB. |
+| Camera | USB HD webcam, 2 MP, **UVC** class → kernel driver `uvcvideo` → V4L2 `/dev/video0`. Used at 640×480. Probably delivers **MJPEG** at that size (check with `v4l2-ctl --list-formats-ext`). |
+| Servos | 2× **MG90S** (metal gear) on a pan/tilt bracket, plus spares. |
+| Servo power | Separate **5 V 3 A** supply, 5.5×2.1 barrel → screw-terminal adapter → breadboard rail with a **470 µF 10 V** electrolytic capacitor across 5 V/GND. |
+| Wiring | Pan signal → **GPIO12 (pin 32)**; tilt signal → **GPIO13 (pin 33)**; servo GND ↔ Pi GND (**shared ground is required** so the signal has a reference). Servo 5 V is **not** connected to the Pi. |
+| Console | USB-serial cable + **minicom** (already working). **SSH to the Pi works**, which we use for development (scp deploys, running commands). |
+
+### MG90S facts we rely on
+- 4.8–6 V, 1.8 kg·cm at 4.8 V, 0.1 s/60°, 13.4 g, ~180° travel (±90°).
+- Control: 50 Hz PWM (20 ms period). Pulse width ≈ **0.5–2.5 ms** sets an **absolute angle**
+  → ≈ **11.1 µs per degree**. Deadband ≈ 5 µs.
+- It's an analog servo with its own internal position loop (potentiometer + P-controller).
+  So our software loop sits **on top** of the servo's own loop (cascade control): we
+  command angles, the servo does the motor control.
+- Real limits differ per servo and per bracket → **calibrate** min/max pulse for each axis
+  and **clamp** every command to them (protects the gears and the bracket).
+- Datasheet: https://w3.braude.ac.il/wp-content/uploads/2021/03/MG90.pdf
+
+### Why the capacitor (be able to explain it)
+When a servo starts moving it draws a current spike (~1 A for short moments). The
+supply reacts within ~100 µs; until then the voltage would dip and could reset or
+jitter the servos. The capacitor is a local energy store (a bulk/reservoir capacitor)
+that supplies the spike: C = I·Δt/ΔV ≈ 1 A · 100 µs / 0.25 V ≈ 400 µF → 470 µF.
+
+---
+
+## 7. Software architecture
+
+One multi-threaded C++ program. **Key idea: slow, variable face detection is separated
+from the fixed-rate control loop.** Vision decides, Control moves.
+
+```
+USB webcam ─► uvcvideo/V4L2 ─► [Capture thread] ─frame─► [Vision thread] ─target─► [Control thread] ─► PWM sysfs ─► servos
+                                  newest frame only        YuNet + state machine      SCHED_FIFO, 20 ms
+```
+
+### Threads
+
+| Thread | Runs | Priority | Job |
+|---|---|---|---|
+| Capture | On each new frame (~30 fps) | Normal | Dequeue the V4L2 buffer, record the capture timestamp, publish the **newest** frame (old frames are dropped, never queued). |
+| Vision | On each new frame | Normal | Run YuNet, choose the target face, run the state machine, send a target to Control; log timing samples and state changes via syslog. |
+| Control | Every 20 ms | Real-time (`SCHED_FIFO`) | Run the PID when a **new** face offset arrives; every tick move the servos smoothly (rate-limited) toward the current target, clamp to calibrated limits, write pulse widths to sysfs. |
+
+There is **no Logger thread** (section 9).
+
+### Data passed between threads
+- Capture → Vision: "latest frame" slot (frame + `CLOCK_MONOTONIC` capture time + sequence number). Overwrite-only; Vision always takes the newest.
+- Vision → Control: the target. Either
+  - **Track:** face offset from the image centre in pixels (dx, dy) + frame timestamp + a "new data" sequence number, or
+  - **Search:** an absolute pan/tilt angle (no PID). Control reports back "arrived".
+- Keep these as small structs behind a mutex (or atomics where it's clearly safe). Discuss the choice with me.
+
+### Why the control loop runs at 20 ms when detection gives only ~10–15 results/s
+- The servos accept a new pulse every 20 ms (50 Hz) anyway.
+- **Multi-rate design:** the PID runs **only when a new offset arrives**, so the same
+  error is never corrected twice. Between detections, the 50 Hz loop just moves the
+  servo smoothly toward the latest target (setpoint interpolation / rate limiting)
+  instead of one big jump every 100 ms. Smoother motion means less motion blur, which
+  means better detection.
+
+### Control design (PID)
+- The method is image-based visual servoing (IBVS): the error is measured in the image
+  (pixels), and the output is an angle change: `θ_cmd += Kp·e (+ Ki, Kd if needed)`.
+- The plant already contains an **integrator** (we add Δθ to the commanded angle), so
+  **P-only gives zero steady-state error** for a still face. I is probably unnecessary.
+  D amplifies bounding-box noise, so avoid it unless tests show a need.
+- Physical scale: ~60° FOV / 640 px ≈ **0.094°/px**. Kp = 0.094 would correct the whole
+  error in one step. Start much lower, **0.03–0.05**, because of the delay
+  (capture → detect → move): delay reduces phase margin, and too high a gain oscillates.
+- **Dead zone:** if the face is within ±10% of the image centre, don't move (stops
+  hunting/jitter).
+- Rate-limit the angle change per tick; clamp to calibrated limits.
+- Optional later: an alpha-beta or Kalman filter to predict the face motion. Not in the base design.
+
+### State machine (Vision thread decides; Control executes)
+States: **Init → Search → Detect → Track → Lost**, plus **Fault**, with a final state on SIGTERM.
+- **Init:** open the camera, load the model, open PWM, center the servos. Any failure → Fault.
+- **Search:** go to the next of **8 positions (4 pan × 2 tilt)** in **snake order**, wrapping
+  around. Control moves there and reports "arrived".
+- **Detect:** wait **~0.2 s settle** (FR-03), then analyse a frame. Face → Track; none → Search (next position).
+- **Track:** PID keeps the face centred. No face → Lost.
+- **Lost:** hold position, keep looking for **2 s**; face → Track; timeout → Search (FR-07).
+- **Fault:** log the error (syslog `LOG_ERR`), put the servos in a safe state, exit non-zero
+  (so the init system or a person can see it).
+- **SIGTERM/SIGINT:** clean shutdown: stop threads, disable PWM, close the camera.
+- A full sweep must be ≤ 10 s (NFR-02): 8 × (move + settle + detect) ≈ 8 × ~1 s.
+
+### Several faces (FR-05)
+YuNet returns **all** faces with boxes and scores. Rule: **keep the current target** (the
+face closest to the previous target's position/size); if there's no current target, take
+the **largest** face. We do **not** recognise identity (no SFace); "same target" is
+geometric continuity only.
+
+### Face detector: YuNet (only)
+- OpenCV `cv::FaceDetectorYN` (objdetect module, uses the dnn module) with the YuNet ONNX
+  model from opencv_zoo (`face_detection_yunet_2023mar.onnx`, ~230 KB), copied into the rootfs.
+- Why YuNet: a small CNN that is fast on a CPU (C-04), better than Haar on angle and
+  lighting, built into OpenCV (no extra framework).
+- Fallback, only if YuNet can't meet FR-10: Haar cascade (`cv::CascadeClassifier`). It's
+  not in the design, so discuss it with me before using it.
+
+### Libraries
+- **OpenCV 4** (core, imgproc, dnn, objdetect, + whatever is needed to decode MJPEG)
+- **V4L2 / libv4l2** (camera capture; libv4l can convert/decode formats)
+- **C++ standard library + POSIX threads** (`std::thread`/`pthread`, `SCHED_FIFO`,
+  `clock_nanosleep`, `mlockall`)
+- **syslog** (libc `syslog()`), with **rsyslog** and **logrotate** as system services
+- Servo output is plain file I/O to `/sys/class/pwm/...`. No library.
+
+Discuss with me whether capture uses raw V4L2 (`ioctl` + `mmap` buffers, full control of
+timestamps) or `cv::VideoCapture` with the V4L2 backend (less code). I lean to raw V4L2
+for learning value and timestamp control, but I want the trade-off explained.
+
+---
+
+## 8. Servo layer (PWM through sysfs)
+
+- Hardware PWM on GPIO12/13 is enabled with a **device-tree overlay** in the Pi's
+  `config.txt`. Then the kernel exposes it as `/sys/class/pwm/pwmchipN/`.
+- Usage pattern: `echo <ch> > export` → `pwmN/period = 20000000` (ns) → `pwmN/duty_cycle = <pulse ns>` → `pwmN/enable = 1`.
+- The Pi 5 has hardware PWM on GPIO12/13; that is not in question. But its GPIOs come from the
+  **RP1** chip, and most tutorials are for the Pi 4, so the exact `config.txt` overlay line and
+  the `pwmchipN` number (e.g. `pwmchip0` vs `pwmchip2`, depending on kernel version) may differ.
+  **Verify on the board** (e.g.
+  `ls /sys/class/pwm`, `cat /sys/kernel/debug/pwm` if debugfs is mounted,
+  `pinctrl get 12,13` if the tool exists) before hard-coding anything. Explain what you
+  find.
+- Keep the PWM file descriptors open and write with `write()`/`pwrite()` (not
+  open/close per write) so the real-time loop stays cheap.
+- Angle ↔ pulse: linear map using the **calibrated** min/max pulse per axis; clamp.
+
+---
+
+## 9. Logging: standard Linux syslog (lecturer's requirement)
+
+The lecturer's note: don't build a logging thread; use the standard Linux logging service.
+
+### Concepts (I'm new to these, so explain them if I ask)
+- **syslog** is the standard Linux logging system. A program calls `syslog()` (libc), which
+  sends the message to the Unix socket **`/dev/log`** and returns. It doesn't open files.
+- A **syslog daemon** listens on `/dev/log`, adds timestamp and program name, and writes
+  messages to files according to rules. Each message has a **severity**
+  (`LOG_EMERG … LOG_ERR, LOG_WARNING, LOG_NOTICE, LOG_INFO, LOG_DEBUG`) and a **facility**
+  (`kern`, `daemon`, … and `local0`–`local7` free for our own use).
+- **rsyslog** and **syslog-ng** are two competing syslog daemons that do the same job.
+  We chose **rsyslog**: it's the most common (default on Debian/Ubuntu/RHEL) and its config
+  is simple. BusyBox's tiny `syslogd`, which the image may already have, is replaced by it.
+- **logrotate** keeps log files from growing forever: when a file hits a limit it
+  renames, compresses, and deletes the oldest copies. It is **not** a daemon. It runs once
+  and exits, so **cron** (BusyBox `crond`) must run it periodically. This matters because
+  `/var/log` on Buildroot is usually in RAM (tmpfs).
+
+### Our design
+```
+our program ─syslog()─► /dev/log ─► rsyslogd ─► /var/log/tracker.log   (local0: states, errors)
+                                              └► /var/log/timing.csv    (local1: per-frame timing)
+                         crond (hourly) ─► logrotate: 1 MB × 5 files, gzip
+```
+- `openlog("facetracker", LOG_PID, LOG_LOCAL0);`
+- State changes and errors: `syslog(LOG_INFO | LOG_WARNING | LOG_ERR, ...)` on `local0`.
+- Timing samples (one CSV line per frame: capture time, detection time, command time,
+  latency): `syslog(LOG_LOCAL1 | LOG_INFO, "...")`. rsyslog writes them with a template
+  that outputs **only the message**, so the file is plain CSV.
+- **Real-time rule:** `syslog()` writes to a socket and **can block** if the daemon falls
+  behind. So the **Control thread never calls `syslog()` inside its 20 ms loop** (only on
+  a fault). Control publishes its timestamps; **Vision** logs the timing (~10–15 msg/s).
+- Config files go in the rootfs overlay: `/etc/rsyslog.d/facetracker.conf` (or the main
+  `rsyslog.conf`, depending on how Buildroot installs it) and `/etc/logrotate.d/facetracker`,
+  plus a cron entry for logrotate.
+- Verify on the Pi that rsyslog starts at boot, `/dev/log` exists, and nothing else (BusyBox
+  syslogd) is competing for it.
+
+---
+
+## 10. Build and deploy workflow
+
+### Phase A: Platform image (Buildroot), built once and changed rarely
+1. Inspect the lecturer's image config first: init system (the first program the kernel
+   starts, which starts all services: BusyBox init with `/etc/init.d/S??*` scripts, or
+   systemd; it decides how we load `uvcvideo`, start rsyslog/crond, and auto-start our app),
+   device manager (mdev/udev/none), existing packages, rootfs size, how `config.txt` and
+   the overlay are handled. **Report to me before changing anything.**
+2. Add packages (exact Kconfig symbols must be checked in `make menuconfig`; explain each one to me):
+   - `opencv4` with the modules: core, imgproc, imgcodecs (if needed for JPEG), dnn, objdetect (+ V4L support if we use VideoCapture)
+   - `libv4l` (+ utils → `v4l2-ctl`, JPEG support)
+   - `rsyslog`, `logrotate` (BusyBox `crond` and `dropbear` are already in the image)
+   - test tools: `stress-ng` (jitter test under load); suggested: `rt-tests` (`cyclictest`)
+   - SSH already works on the image (dropbear); keep it
+3. Kernel/boot: `uvcvideo` (already a module); load it at boot by adding it to the list read
+   by the existing `S11modules` script (via the rootfs overlay, so it's part of the product);
+   PWM overlay for GPIO12/13 in `config.txt`.
+4. Raise rootfs size (OpenCV is big): ~**512 MB**.
+5. Use a **BR2_EXTERNAL** tree for everything that's ours (rootfs overlay, config fragments,
+   later the app package), so we don't scatter changes inside Buildroot. Explain
+   BR2_EXTERNAL to me before setting it up.
+6. `make` → flash the SD card (**I** run the `dd`/flash step; you give me the exact command
+   and how to double-check the target device).
+
+### Phase B: App development (fast loop)
+- Cross-compile on the PC with **Buildroot's own toolchain** (`output/host/`; CMake toolchain
+  file at `output/host/share/buildroot/toolchainfile.cmake`), so the app links against the
+  exact same OpenCV and libc as the image.
+- Copy only the binary (and model/config) to the Pi with `scp` and run it over SSH. No reflash per change.
+- **Unit tests run natively on the PC** (PID, clamping, angle↔pulse mapping, state machine,
+  target selection), with no hardware. Design these modules so they don't depend on
+  V4L2/sysfs (pass interfaces/plain data in).
+
+### Phase C: Product image
+- Turn the app into a **Buildroot package** in the BR2_EXTERNAL tree (CMake package), install
+  the model file, and add an **init script** so it starts at boot (NFR-03 ≤ 30 s).
+
+### Proposed layout (confirm with me at the first session)
+```
+<somewhere outside or beside buildroot>/face-tracker/     # git repo
+├── CLAUDE.md
+├── docs/decisions.md
+├── app/                      # C++ source, CMakeLists.txt
+│   ├── src/ (capture, vision, control, servo, statemachine, pid, logging, main)
+│   ├── tests/                # native unit tests
+│   └── models/face_detection_yunet_2023mar.onnx
+└── br2-external/             # BR2_EXTERNAL tree
+    ├── external.desc, Config.in, external.mk
+    ├── configs/              # defconfig / fragments
+    ├── board/rootfs-overlay/ # init scripts, rsyslog/logrotate config, cron
+    └── package/face-tracker/ # Phase C
+```
+
+---
+
+## 11. Development plan (stages, each ends with a test on real hardware)
+
+| # | Stage | Content | Done when |
+|---|---|---|---|
+| 1 | Bring-up | Packages, camera driver at boot, PWM overlay, rsyslog/logrotate/cron | Image boots; `/dev/video0` appears with no manual step; PWM chip visible; `logger test` shows up in `/var/log` |
+| 2 | Servos | Servo layer (sysfs PWM), calibration of each axis, mechanical assembly | Both servos move to commanded angles within calibrated limits; limits recorded |
+| 3 | Vision | V4L2 capture, YuNet face detection | Faces detected live at 0.5–2 m; fps and detection time measured |
+| 4 | Tracking | Real-time Control thread, PID tuning | Camera follows a moving face; FR-10/11/12 measured |
+| 5 | Search | Search pattern and full state machine | Finds a face from any direction; sweep ≤ 10 s; returns to Search after 2 s lost |
+| 6 | Integration | Timing logs via syslog, start at boot (package + init script) | Power-on → running ≤ 30 s; timing CSV produced |
+| 7 | Verification | System tests against every requirement, report, demo | All requirements checked (section 13) |
+
+At the end of each stage: an integration test on the real hardware (the new part together with the earlier ones), a decision-log update, and understanding questions for me.
+
+---
+
+## 12. Decision log format (`docs/decisions.md`)
+
+```
+## D-007: Control thread never calls syslog()
+Date: 2026-12-28 · Stage: 4
+Context: syslog() sends to /dev/log and can block if rsyslogd is slow.
+Options: (a) log from Control  (b) Control publishes timestamps, Vision logs  (c) lock-free ring buffer + reader
+Decision: (b)
+Why: keeps the 20 ms real-time loop free of blocking I/O with almost no extra code.
+Consequences: timing lines are written one frame late; acceptable.
+```
+
+Decisions already made (record them as D-001… in the first session):
+YuNet only (Haar is fallback); USB UVC camera instead of Camera Module 3 (flexible cable;
+standard driver); MG90S metal gears (vs SG90 plastic); separate servo supply + 470 µF;
+hardware PWM through sysfs (no custom driver); 3 threads with newest-frame-only handoff;
+PID on new offsets only + 50 Hz interpolation; P-first tuning; ±10% dead zone; 8-position
+snake search with ~0.2 s settle; keep-current-target-else-largest; syslog + rsyslog +
+logrotate instead of a logger thread; p99 for timing requirements; V-model verification.
+
+---
+
+## 13. Verification (V-model)
+
+- **Unit tests** (PC): PID, clamping, angle↔pulse, state machine transitions, target selection. These check the detailed design.
+- **Integration tests** (end of every stage, real hardware). These check the architecture.
+- **System tests**: the full system against every requirement. These check the requirements.
+- Methods: **Inspection, Demonstration, Test**.
+
+| Requirement | How it's measured |
+|---|---|
+| Frame rate, latency (FR-10, FR-11) | Timing log (`timing.csv`), 60 s of tracking; report p99 and max |
+| Control-loop jitter (FR-12) | 10 min with all cores loaded (`stress-ng`); log the actual period; p99 and max |
+| Detection distance (NFR-01) | Printed face photo at measured distances |
+| Search sweep, boot time (NFR-02, NFR-03) | syslog timestamps |
+
+Timestamps: always `CLOCK_MONOTONIC`. Latency = command written − frame capture time
+(use the V4L2 buffer timestamp if it's monotonic. Check and explain).
+
+---
+
+## 14. Known risks
+
+- OpenCV DNN too slow at 640×480 → run detection at a smaller input size or crop; measure first.
+- Servo jitter or brown-outs → capacitor, shared ground, short power wires, check the supply.
+- Real-time loop disturbed by load → `SCHED_FIFO`, `mlockall`, no blocking I/O in the loop; measure with stress-ng.
+- Camera USB cable pulling on the bracket → route the cable with slack, test the full range.
+- Pi 5 PWM differences from Pi 4 → verify the overlay/pwmchip early (stage 1).
+- Rootfs too small / long build → raise size early; avoid unnecessary `make clean`.
+
+---
+
+## 15. Glossary (short)
+
+- **UVC:** USB Video Class, the standard USB webcam protocol; driver `uvcvideo`.
+- **V4L2:** Video4Linux2, the kernel's video API (`/dev/videoN`, `ioctl`).
+- **sysfs PWM:** the kernel's file interface to PWM hardware, `/sys/class/pwm`.
+- **SCHED_FIFO:** Linux real-time scheduling policy; a higher priority always runs first.
+- **p99:** the value that 99% of samples are below.
+- **BR2_EXTERNAL:** a Buildroot mechanism for keeping your own packages/configs outside the Buildroot tree.
+- **Rootfs overlay:** a directory whose files are copied into the image's root filesystem.
+- **IBVS:** image-based visual servoing, control using the error measured in the image.
