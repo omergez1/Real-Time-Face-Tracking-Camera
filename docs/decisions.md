@@ -126,6 +126,7 @@ Why: Errors are found at the level where they are cheapest to fix, and every req
 Consequences: Logic modules (PID, clamping, mapping, state machine, target selection) must not depend on hardware, so they can be unit-tested on the PC.
 
 ## D-016: Repository layout: our files beside the Buildroot tree, Buildroot not tracked
+**Superseded by D-018** (2026-12-24): Buildroot is now in the repo.
 Date: 2026-12-21 · Stage: 0
 Context: The lecturer's Buildroot tree (`rpi-buildroot-2026.08/`) is in the project folder. We need a git repo for our own work.
 Options: (a) a git repo in `final-project/` that ignores the Buildroot tree  (b) a separate `face-tracker/` repo next to Buildroot
@@ -141,3 +142,19 @@ Decision: (b). The product defconfig starts from the current `.config`. After ev
 `make savedefconfig BR2_DEFCONFIG=<path>/br2-external/configs/<name>_defconfig` so git tracks it. Our kernel changes go into our own config fragment in br2-external (details decided at the first kernel change).
 Why: It respects the course rules, and anyone can rebuild the product from the defconfig plus br2-external.
 Consequences: `BR2_DEFCONFIG` must always be given explicitly: the current `.config` still points to an old path (`/home/student/projects/buildroot/.../trn_raspberrypi5_defconfig`). Open item: the Pi runs kernel `6.12.61-v8-16k`, but the current config uses a 4 KB page-size fragment. We need to check whether the SD image was built from this `.config`.
+
+## D-018: The repository contains the Buildroot tree (vendored), committed in two steps
+Date: 2026-12-24 · Stage: 0
+Context: The lecturer wants a "product" repo: someone with a Pi 5 clones it, runs `make` and gets the SD image with our app. The tree is the lecturer's modified Buildroot 2026.08 (e.g. `trn_raspberrypi5_defconfig`, `logtel-overlay`), not plain upstream. Redistribution is allowed (Buildroot is GPL-2.0; checked by Omer).
+Options: (a) commit the tree into our repo  (b) a git submodule (needs a second repo; users must clone with `--recursive`)  (c) a script that downloads upstream Buildroot (loses the lecturer's changes)
+Decision: (a). `output/` (5.6 GB), `dl/` and `.config*` are not committed; Buildroot's own `.gitignore` already excludes them. The folder name `rpi-buildroot-2026.08/` stays: renaming it would invalidate the absolute paths in `output/` and force a full rebuild. The tree was compared with the course archive `rpi-buildroot-2026.08.tar.gz` and committed in two steps: (1) the lecturer's original, unmodified; (2) Omer's i2c-exercise changes (dropbear + gesftpserver, `dtparam=i2c_arm=on`, `i2c.conf`).
+Why: It's the simplest way to make "clone + make" work, and it keeps the lecturer's exact changes. The two commits make the origin of every line checkable in the history.
+Consequences: The repo is ~70 MB, and VS Code's git panel warns while 10k+ files are uncommitted (harmless). C-01 still applies: Buildroot files are in our repo, but we change only configuration, and our own work lives in `br2-external/`.
+
+## D-019: Git workflow: feature branches, Pull Requests, commits as Omer
+Date: 2026-12-24 · Stage: 0
+Context: We want to work as in industry, and the repo is public on GitHub (`omergez1/Real-Time-Face-Tracking-Camera`).
+Options: (a) commit directly on `main`  (b) a branch per step, merged locally with `git merge --no-ff`  (c) a branch per step, pushed, then a Pull Request on GitHub merged with "Create a merge commit"
+Decision: (c). Branches are named by topic (e.g. `setup/include-buildroot`, `stage1/br2-external`). Commits are made with Omer's identity, without a Claude co-author line. Omer runs the git commands himself to learn git; Claude explains them and checks the result.
+Why: `main` always holds finished, reviewed work. Each PR shows the lecturer one step with its diff and discussion. A merge commit keeps the individual commits and shows where each branch was merged.
+Consequences: Every step ends with a push and a PR, which takes a little more time per step. The GitHub CLI (`gh`) isn't needed: PRs are opened on the website.

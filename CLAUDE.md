@@ -47,6 +47,11 @@ to the lecturer. A working project that I don't understand is a failed project.
 11. **Never do destructive things without asking:** writing to the SD card / block devices,
     `make clean` / `distclean` in Buildroot (a full rebuild takes long), deleting files,
     force-pushing git.
+12. **Git workflow (D-019):** never commit directly on `main`. One branch per step, then a
+    Pull Request on GitHub, merged with "Create a merge commit". Commits are made as **me**
+    (my git identity, no Claude co-author line or Claude footer). I want to learn git, so by
+    default give me the git commands with an explanation and check my result; run them yourself
+    only when I ask. Ask before every push.
 
 ### When you start a session
 
@@ -115,7 +120,7 @@ Consequences:
     mdev/udev, so nothing auto-loads the driver when the camera appears). Read the script to
     find which file it reads (e.g. `/etc/modules-load.d/*.conf` or `/etc/modules`).
     **Checked:** it runs `modprobe` for every line of every `/etc/modules-load.d/*.conf`
-    (the lecturer already has `i2c.conf` there). So the plan is a rootfs-overlay file
+    (`i2c.conf` there comes from my own i2c course exercise, not from the lecturer). So the plan is a rootfs-overlay file
     `etc/modules-load.d/camera.conf` containing `uvcvideo`.
   - `S35wlanModules`: the lecturer's Wi-Fi script. Don't touch it.
   - `S50crond`: **cron already runs**, so logrotate only needs a cron entry. The script starts
@@ -396,10 +401,13 @@ our program ─syslog()─► /dev/log ─► rsyslogd ─► /var/log/tracker.l
 - Turn the app into a **Buildroot package** in the BR2_EXTERNAL tree (CMake package), install
   the model file, and add an **init script** so it starts at boot (NFR-03 ≤ 30 s).
 
-### Proposed layout (confirm with me at the first session)
+### Layout (agreed, see D-016 → D-018)
+GitHub: `git@github.com:omergez1/Real-Time-Face-Tracking-Camera.git` (public). The repo contains
+**everything**, Buildroot included, so clone + `make` builds the product image.
 ```
-<somewhere outside or beside buildroot>/face-tracker/     # git repo
+final-project/                # git repo
 ├── CLAUDE.md
+├── rpi-buildroot-2026.08/    # lecturer's Buildroot (only config changes, C-01); output/ dl/ ignored
 ├── docs/decisions.md
 ├── app/                      # C++ source, CMakeLists.txt
 │   ├── src/ (capture, vision, control, servo, statemachine, pid, logging, main)
