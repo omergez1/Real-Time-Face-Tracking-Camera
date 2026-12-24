@@ -1,0 +1,2 @@
+# Sourced by Buildroot's menuconfig (shown under "External options").
+# Our own packages' Config.in files will be sourced from here (Phase C: face-tracker app).
