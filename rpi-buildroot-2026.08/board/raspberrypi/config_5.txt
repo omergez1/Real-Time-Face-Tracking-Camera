@@ -16,3 +16,6 @@ disable_overscan=1
 # Enable UART0 for serial console on ttyAMA0
 dtparam=uart0=on
 enable_rp1_uart=1
+
+# Enable I2C
+dtparam=i2c_arm=on
