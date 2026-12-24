@@ -96,36 +96,67 @@ Consequences:
 **Last updated: 2026-12-24.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 (Bring-up), building the first product image
+### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) next
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
-  (GPIO12/13 preferred, other PWM-capable pins acceptable).
-- **Repo and workflow set up** (D-016…D-019): GitHub `omergez1/Real-Time-Face-Tracking-Camera`,
+  (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket partly assembled;
+  servo horns stay loose until we can centre the servos with PWM (Stage 2).
+- **Repo and workflow** (D-016…D-019): GitHub `omergez1/Real-Time-Face-Tracking-Camera`,
   Buildroot vendored in the repo, branch → PR → merge commit.
-- **Product configuration done, all in git** (`br2-external/`, D-017…D-026):
+- **Product configuration, all in git** (`br2-external/`, D-017…D-026):
   - BR2_EXTERNAL tree `FACETRACKER`, product defconfig `facetracker_rpi5_defconfig`,
     top-level `Makefile` (`make` = build the image; `make savedefconfig` = save into br2-external).
-  - Packages: rootfs 512M, OpenCV 4 (objdetect/dnn, imgcodecs+jpeg), libv4l + v4l-utils,
-    rsyslog, logrotate, rt-tests, stress-ng.
-  - Rootfs overlay: `camera.conf` (uvcvideo at boot), rsyslog/logrotate/cron files.
+  - Packages: rootfs 512M (86 MB used), OpenCV 4.13 (objdetect/dnn, imgcodecs+jpeg),
+    libv4l + v4l-utils, rsyslog, logrotate, rt-tests, stress-ng.
+  - Rootfs overlay: `camera.conf` (uvcvideo at boot), rsyslog/logrotate (`su root root`)/cron.
   - Our `config.txt` with `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`.
-- **In progress:** the first clean build (`make clean` + `make BR2_JLEVEL=4`).
-  - The VM has crashed several times (VMware; cause unknown, RAM re-seated 2026-12-24).
+- **First clean build from git succeeded (2026-12-24, ~1 h, `make BR2_JLEVEL=4`) and is flashed.**
+  - The VM crashed several times before (VMware; RAM re-seated, no crash since).
     **After any crash during a build: `make clean`, then `make` again.** A crash can leave
     truncated files that Buildroot thinks are finished (seen: 0-byte `Makefile.in` in host-m4).
+- **Stage 1 verified on the Pi (2026-12-24):**
+  - `uvcvideo` loaded by `S11modules` at 2.9 s → `/dev/video0` (+ `/dev/video1` metadata).
+  - PWM: `pwmchip0` → `…/1000120000.pcie/1f00098000.pwm` = **RP1 PWM0**, `npwm=4`
+    (GPIO12 = channel 0, GPIO13 = channel 1). Find the chip by the `98000.pwm` path at runtime,
+    don't hard-code "0".
+  - Only `rsyslogd` + `crond` run; `/dev/log` is a socket. `logger -p local1.info "1,2,3"` →
+    `timing.csv` is exactly `1,2,3\n` (checked with `od -c`); `tracker.log` has µs timestamps;
+    nothing leaks into `/var/log/messages`. `logrotate -d` OK after the `su root root` fix.
+  - `KernelPageSize: 4 kB` (`getconf` isn't in the image; use `/proc/self/smaps`).
 - **No application code yet.**
 
+### Camera (checked with `v4l2-ctl --list-formats-ext`)
+"HD 2MP WEBCAM", USB ID `1d6c:0103`, UVC 1.00, USB 2.0. At **640×480: MJPG, H264 and YUYV,
+each at 30 or 25 fps** (also 1280×720 and 1920×1080). Leaning to **YUYV** for Stage 3: no JPEG
+decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Decide in Stage 3.
+
+### Development setup (Pi access)
+- Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
+  different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
+  `ip addr show wlan0` (last seen `192.168.68.118`).
+- Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
+- SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
+  that changes the Pi is announced first.
+- **After every reflash** (not in the image on purpose; keep passwords/keys out of the public repo):
+  1. Wi-Fi: `wpa_passphrase "<ssid>" "<password>" > /etc/wpa_supplicant.conf`,
+     `sed -i '/#psk/d' /etc/wpa_supplicant.conf`, `sed -i '1i country=IL' /etc/wpa_supplicant.conf`,
+     `ifdown wlan0; ifup wlan0`.
+  2. On the PC: `ssh-keygen -R <pi-ip>`, then `ssh-copy-id -i ~/.ssh/id_ed25519.pub root@<pi-ip>`.
+- The lecturer's `logtel-overlay/etc/wpa_supplicant.conf` (someone else's network) is in the
+  public repo since D-018; Omer said to leave it.
+- Pi clock starts at 1970 (no RTC, no time sync). Timing uses `CLOCK_MONOTONIC`, so it doesn't matter.
+
+### Development loop (no rebuild per change)
+- App: cross-compile with Buildroot's toolchain (`output/host/`), `scp` the binary to the Pi.
+- Config files: test by copying to the Pi; the real version goes into the overlay in git.
+- Rebuild + reflash only at milestones (new packages, kernel, `config.txt`, app package).
+
 ### Next steps
-1. After the build: check `output/images/sdcard.img`, real rootfs usage vs 512M, our overlay
-   files in `output/target/etc/`, no `S01syslogd`/`S02klogd` but `S01rsyslogd`, PWM line in the
-   boot partition's `config.txt`.
-2. Flash the SD card (**I** run `dd`; identify the device with `lsblk` first).
-3. Stage 1 checks on the Pi: `/dev/video0` with no manual step; `v4l2-ctl --list-formats-ext`
-   (formats/sizes, MJPEG?); `ls /sys/class/pwm` + `npwm` (find pwmchipN); `getconf PAGESIZE`
-   (expect 4096); `ps` shows only `rsyslogd`; `logger -p local1.info "1,2,3"` →
-   `/var/log/timing.csv` is exactly `1,2,3` (checks the `%msg:2:$%` template);
-   `which logrotate` (= `/usr/sbin/logrotate`?) and `logrotate -d /etc/logrotate.conf`.
-4. Then Stage 2 (servos). PC-only code (angle↔pulse mapping + unit tests) can start any time.
+1. **Stage 2 (servos):** servo layer (sysfs PWM), calibration of each axis, mechanical assembly.
+   Start with PC-only code: angle ↔ pulse mapping + unit tests. Open decisions: angle convention
+   (proposed: signed −90…+90, 0 = straight ahead), calibration in µs, GoogleTest, C++17.
+2. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+   only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)
 - Kernel **6.12.61-v8-16k**: "16k" is only the name (`CONFIG_LOCALVERSION` from the Pi's
