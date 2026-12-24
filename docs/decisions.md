@@ -208,6 +208,7 @@ Options: (a) our own copy in the overlay, signalling `rsyslogd`  (b) leave it an
 Decision: (a). Same content as Buildroot's file, with `syslogd` → `rsyslogd`. Our files are rotated by `etc/logrotate.d/facetracker` (1M × 5, gzip, HUP rsyslogd).
 Why: A long-running device must not fill its RAM with logs. An overlay file replaces the package's file without editing Buildroot (C-01).
 Consequences: If Buildroot's logrotate.conf changes in a future version, our copy won't follow it. Cron: BusyBox crond reads `/etc/cron/crontabs` (`CONFIG_FEATURE_CROND_DIR="/etc/cron"`, on the rootfs), so only `etc/cron/crontabs/root` is needed. The `/etc/default/crond` planned in CLAUDE.md §3 is unnecessary.
+Fix found on the board (2026-12-24): logrotate skipped every log with "parent directory has insecure permissions", because `/var/log` → `/tmp` is world-writable (mode 1777). Both files now contain `su root root` (rotate as root:root; safe because only rsyslogd/root writes these logs). Verified on the Pi with `logrotate -d`.
 
 ## D-026: Our own config.txt with the Pi 5 PWM overlay
 Date: 2026-12-24 · Stage: 1
