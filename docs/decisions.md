@@ -158,3 +158,11 @@ Options: (a) commit directly on `main`  (b) a branch per step, merged locally wi
 Decision: (c). Branches are named by topic (e.g. `setup/include-buildroot`, `stage1/br2-external`). Commits are made with Omer's identity, without a Claude co-author line. Omer runs the git commands himself to learn git; Claude explains them and checks the result.
 Why: `main` always holds finished, reviewed work. Each PR shows the lecturer one step with its diff and discussion. A merge commit keeps the individual commits and shows where each branch was merged.
 Consequences: Every step ends with a push and a PR, which takes a little more time per step. The GitHub CLI (`gh`) isn't needed: PRs are opened on the website.
+
+## D-020: Root filesystem image size 512 MB
+Date: 2026-12-24 · Stage: 1
+Context: The course image has a 120 MB ext4 rootfs. OpenCV (core, imgproc, imgcodecs, dnn, objdetect) plus its dependencies, rsyslog and the test tools need much more. genimage makes the SD-card rootfs partition exactly as large as `rootfs.ext4`.
+Options: (a) 512 MB  (b) 1 GB or more  (c) keep it small and grow the partition on first boot (resize script)
+Decision: (a), set as `BR2_TARGET_ROOTFS_EXT2_SIZE="512M"` (menuconfig: Filesystem images → ext2/3/4 root filesystem → exact size).
+Why: Enough headroom for OpenCV, with room to spare. The image stays small to write (`dd` copies the whole 512 MB). A first-boot resize adds a script and risk for no real benefit.
+Consequences: Most of the 32 GB card stays unused. If the build fails with "No space left on device" while creating the rootfs, we raise the size. We'll check the real usage after the first build (`du` on `output/target`).
