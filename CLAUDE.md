@@ -125,10 +125,10 @@ Consequences:
   - `S35wlanModules`: the lecturer's Wi-Fi script. Don't touch it.
   - `S50crond`: **cron already runs**, so logrotate only needs a cron entry. The script starts
     BusyBox `crond -f $CROND_ARGS` and sources `/etc/default/crond` if it exists. By default
-    crond reads `/var/spool/cron/crontabs/root`, but **checked: `/var/spool -> ../tmp`**, so a
-    crontab there is lost at every boot. Plan (rootfs overlay):
-    `/etc/default/crond` → `CROND_ARGS="-c /etc/cron/crontabs"` and
-    `/etc/cron/crontabs/root` → `0 * * * * /usr/sbin/logrotate /etc/logrotate.conf`.
+    crond reads `/etc/cron/crontabs/` (Buildroot builds BusyBox with
+    `CONFIG_FEATURE_CROND_DIR="/etc/cron"`, on the rootfs, not in RAM; corrected 2026-12-24, D-025).
+    So the overlay only needs `/etc/cron/crontabs/root` →
+    `0 * * * * /usr/sbin/logrotate /etc/logrotate.conf`. (`/var/spool -> ../tmp` is irrelevant.)
   - `v4l2-ctl` is **not** installed yet (comes with the libv4l utils package).
   - `S50dropbear`: the **SSH server is dropbear**; scp/ssh deploys work.
 

@@ -192,3 +192,19 @@ Options: (a) put our files into the lecturer's overlay  (b) our own overlay fold
 Decision: (b): `BR2_ROOTFS_OVERLAY="board/raspberrypi5/logtel-overlay $(BR2_EXTERNAL_FACETRACKER_PATH)/board/rootfs-overlay"`.
 Why: (a) edits Buildroot's files (against C-01) and mixes our files with the lecturer's. (c) hides plain files inside a script. With (b), our files are visible in br2-external, and the `$(BR2_EXTERNAL_..._PATH)` variable keeps the path machine-independent.
 Consequences: Overlays are copied in list order, so if both have the same file, ours wins (it's copied last). First file: `etc/modules-load.d/camera.conf` (`uvcvideo`), which replaces the by-hand fix on the Pi.
+
+## D-024: Logs stay in RAM (/var/log → /tmp tmpfs)
+Date: 2026-12-24 · Stage: 1
+Context: In this image `/var/log` is a symlink to `/tmp`, which is a tmpfs (RAM).
+Options: (a) keep the logs in RAM  (b) write them to the SD card (e.g. `/var/log-persist/`)
+Decision: (a)
+Why: No SD-card wear, fast writes, and no corrupted files after a power cut. Rotation (D-012) caps the size, so RAM use stays small. It's the Buildroot default, so there's nothing to change.
+Consequences: Logs are lost on reboot. For the verification tests, copy `timing.csv`/`tracker.log` off with `scp` before rebooting. Boot-time measurements (NFR-03) are read in the same boot.
+
+## D-025: Override Buildroot's /etc/logrotate.conf in our overlay
+Date: 2026-12-24 · Stage: 1
+Context: Buildroot's `package/logrotate/logrotate.conf` rotates `/var/log/messages` and then runs `killall -HUP syslogd`. With rsyslog there's no `syslogd` process, so rsyslogd would keep writing into the renamed file and `messages` would grow until RAM runs out.
+Options: (a) our own copy in the overlay, signalling `rsyslogd`  (b) leave it and fix only our own log files
+Decision: (a). Same content as Buildroot's file, with `syslogd` → `rsyslogd`. Our files are rotated by `etc/logrotate.d/facetracker` (1M × 5, gzip, HUP rsyslogd).
+Why: A long-running device must not fill its RAM with logs. An overlay file replaces the package's file without editing Buildroot (C-01).
+Consequences: If Buildroot's logrotate.conf changes in a future version, our copy won't follow it. Cron: BusyBox crond reads `/etc/cron/crontabs` (`CONFIG_FEATURE_CROND_DIR="/etc/cron"`, on the rootfs), so only `etc/cron/crontabs/root` is needed. The `/etc/default/crond` planned in CLAUDE.md §3 is unnecessary.
