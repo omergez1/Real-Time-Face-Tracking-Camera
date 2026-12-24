@@ -93,44 +93,60 @@ Consequences:
 
 ## 3. Status
 
-- **PDR (preliminary design review) done.** The lecturer approved, with notes that are
-  already applied: NFR-01..03 with numbers became FR-10..12, the old "start at boot"
-  FR-01 was removed, and the self-made Logger thread was replaced with standard Linux
-  logging (syslog, section 9).
-- **All hardware parts have arrived.** Confirm with me at the first session whether
-  anything differs from section 6.
-- **Camera driver at boot: works (done by hand on the Pi, not yet in the project files).**
-  `/etc/modules-load.d/camera.conf` containing `uvcvideo` was created on the Pi; after reboot
-  `S11modules` loads it (dmesg at ~2.9 s: `registered new interface driver uvcvideo`). Plugging the
-  camera in while running gives `/dev/video0` (video) and `/dev/video1` (metadata). **To do:** move
-  `camera.conf` into the BR2_EXTERNAL rootfs overlay.
-- Camera identity: USB ID `1d6c:0103`, product "webcam" (generic), **UVC 1.00**, USB 2.0 high-speed.
-  Supported formats/sizes not yet checked (`v4l2-ctl --list-formats-ext`, needs libv4l utils).
-- Kernel: **6.12.61-v8-16k** (Pi 5 build, 16 KB pages).
+**Last updated: 2026-12-24.** Keep this section current at the end of every step, so a new
+session (or a fresh clone after a VM crash) knows exactly where we are.
+
+### Where we are: Stage 1 (Bring-up), building the first product image
+- **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
+  syslog instead of a logger thread). **All hardware has arrived** and matches section 6
+  (GPIO12/13 preferred, other PWM-capable pins acceptable).
+- **Repo and workflow set up** (D-016…D-019): GitHub `omergez1/Real-Time-Face-Tracking-Camera`,
+  Buildroot vendored in the repo, branch → PR → merge commit.
+- **Product configuration done, all in git** (`br2-external/`, D-017…D-026):
+  - BR2_EXTERNAL tree `FACETRACKER`, product defconfig `facetracker_rpi5_defconfig`,
+    top-level `Makefile` (`make` = build the image; `make savedefconfig` = save into br2-external).
+  - Packages: rootfs 512M, OpenCV 4 (objdetect/dnn, imgcodecs+jpeg), libv4l + v4l-utils,
+    rsyslog, logrotate, rt-tests, stress-ng.
+  - Rootfs overlay: `camera.conf` (uvcvideo at boot), rsyslog/logrotate/cron files.
+  - Our `config.txt` with `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`.
+- **In progress:** the first clean build (`make clean` + `make BR2_JLEVEL=4`).
+  - The VM has crashed several times (VMware; cause unknown, RAM re-seated 2026-12-24).
+    **After any crash during a build: `make clean`, then `make` again.** A crash can leave
+    truncated files that Buildroot thinks are finished (seen: 0-byte `Makefile.in` in host-m4).
 - **No application code yet.**
-- **Init system checked: BusyBox init** (`/sbin/init -> ../bin/busybox`). Current `/etc/init.d/`:
-  `S01seedrng S01syslogd S02klogd S02sysctl S11modules S35wlanModules S40network S50crond S50dropbear rcS rcK`.
-  What that means:
-  - `rcS`/`rcK` run the `S??*` scripts in name order at boot/shutdown. Our app will get its own
-    script (e.g. `S90facetracker`) so it starts after logging and modules.
-  - `S01syslogd`/`S02klogd`: BusyBox syslogd is running now. **rsyslog will replace it**. Make
-    sure only one syslog daemon owns `/dev/log` (check what Buildroot does with these scripts
-    when rsyslog is enabled, and explain it to me).
-  - `S11modules`: loads modules from a list at boot. **Use it to load `uvcvideo`** (there is no
-    mdev/udev, so nothing auto-loads the driver when the camera appears). Read the script to
-    find which file it reads (e.g. `/etc/modules-load.d/*.conf` or `/etc/modules`).
-    **Checked:** it runs `modprobe` for every line of every `/etc/modules-load.d/*.conf`
-    (`i2c.conf` there comes from my own i2c course exercise, not from the lecturer). So the plan is a rootfs-overlay file
-    `etc/modules-load.d/camera.conf` containing `uvcvideo`.
+
+### Next steps
+1. After the build: check `output/images/sdcard.img`, real rootfs usage vs 512M, our overlay
+   files in `output/target/etc/`, no `S01syslogd`/`S02klogd` but `S01rsyslogd`, PWM line in the
+   boot partition's `config.txt`.
+2. Flash the SD card (**I** run `dd`; identify the device with `lsblk` first).
+3. Stage 1 checks on the Pi: `/dev/video0` with no manual step; `v4l2-ctl --list-formats-ext`
+   (formats/sizes, MJPEG?); `ls /sys/class/pwm` + `npwm` (find pwmchipN); `getconf PAGESIZE`
+   (expect 4096); `ps` shows only `rsyslogd`; `logger -p local1.info "1,2,3"` →
+   `/var/log/timing.csv` is exactly `1,2,3` (checks the `%msg:2:$%` template);
+   `which logrotate` (= `/usr/sbin/logrotate`?) and `logrotate -d /etc/logrotate.conf`.
+4. Then Stage 2 (servos). PC-only code (angle↔pulse mapping + unit tests) can start any time.
+
+### Facts about the board and image (checked)
+- Kernel **6.12.61-v8-16k**: "16k" is only the name (`CONFIG_LOCALVERSION` from the Pi's
+  bcm2712 defconfig). The lecturer's fragment sets **4 KB pages** (`CONFIG_ARM64_4K_PAGES=y`).
+- Camera: USB ID `1d6c:0103`, "webcam", **UVC 1.00**, USB 2.0 high-speed. Plugged in →
+  `/dev/video0` (video) + `/dev/video1` (metadata). Formats not yet checked.
+- **Init: BusyBox init** (`/sbin/init -> ../bin/busybox`); `rcS` runs `/etc/init.d/S??*` in name
+  order. Our app will get `S90facetracker` (Stage 6). No udev/mdev.
+  - `S11modules` (Buildroot `initscripts`): `modprobe` for every non-comment line of
+    `/etc/modules-load.d/*.conf`. Modules are xz-compressed; `modprobe` is **kmod** (keep
+    `BR2_PACKAGE_KMOD*`, they come from the lecturer). `i2c.conf` is from my i2c exercise.
+  - Syslog: with rsyslog enabled, Buildroot's `busybox.mk` no longer installs `S01syslogd`/
+    `S02klogd`; rsyslog installs `S01rsyslogd`. Default `/etc/rsyslog.conf` is rsyslog's Red Hat
+    sample; it includes `/etc/rsyslog.d/*.conf` *before* its rules.
+  - `S50crond`: BusyBox crond reads `/etc/cron/crontabs/` (`CONFIG_FEATURE_CROND_DIR="/etc/cron"`,
+    on the rootfs), so only `/etc/cron/crontabs/root` is needed (D-025).
+  - `/var/log` → `/tmp` (tmpfs, RAM): logs are lost on reboot (D-024).
   - `S35wlanModules`: the lecturer's Wi-Fi script. Don't touch it.
-  - `S50crond`: **cron already runs**, so logrotate only needs a cron entry. The script starts
-    BusyBox `crond -f $CROND_ARGS` and sources `/etc/default/crond` if it exists. By default
-    crond reads `/etc/cron/crontabs/` (Buildroot builds BusyBox with
-    `CONFIG_FEATURE_CROND_DIR="/etc/cron"`, on the rootfs, not in RAM; corrected 2026-12-24, D-025).
-    So the overlay only needs `/etc/cron/crontabs/root` →
-    `0 * * * * /usr/sbin/logrotate /etc/logrotate.conf`. (`/var/spool -> ../tmp` is irrelevant.)
-  - `v4l2-ctl` is **not** installed yet (comes with the libv4l utils package).
-  - `S50dropbear`: the **SSH server is dropbear**; scp/ssh deploys work.
+  - `S50dropbear`: SSH server; scp/ssh deploys work.
+- Buildroot quirk: `BR2_PACKAGE_FREESWITCH_OPENCV4` forces OpenCV `highgui`/`objdetect`
+  (+ `imgcodecs`, `videoio`) whenever OpenCV is on (D-021).
 
 ---
 
