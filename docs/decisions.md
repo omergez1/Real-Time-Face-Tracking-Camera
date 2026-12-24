@@ -184,3 +184,11 @@ Options: (a) raw V4L2: `open`, `ioctl` (`VIDIOC_S_FMT`, `REQBUFS`, `QBUF`/`DQBUF
 Decision: (a)
 Why: We get the kernel's per-buffer timestamp and full control over buffer count and format, so latency is measured correctly. It also shows the Linux interfaces the course is about. (b) is ~10 lines but hides the buffers and timestamps.
 Consequences: ~150–200 lines of capture code. MJPEG frames are decoded with `cv::imdecode` (imgcodecs + jpeg). OpenCV's `v4l support` stays off. We still need to check whether the V4L2 buffer timestamp is CLOCK_MONOTONIC (flag `V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC`).
+
+## D-023: Our own rootfs overlay in br2-external, added after the lecturer's
+Date: 2026-12-24 · Stage: 1
+Context: The product needs its own files in the image (`camera.conf` for uvcvideo, cron/rsyslog/logrotate configs, later the init script). The lecturer's overlay `board/raspberrypi/logtel-overlay` already provides Wi-Fi/network files.
+Options: (a) put our files into the lecturer's overlay  (b) our own overlay folder, listed after the lecturer's in `BR2_ROOTFS_OVERLAY`  (c) a post-build script that writes the files
+Decision: (b): `BR2_ROOTFS_OVERLAY="board/raspberrypi5/logtel-overlay $(BR2_EXTERNAL_FACETRACKER_PATH)/board/rootfs-overlay"`.
+Why: (a) edits Buildroot's files (against C-01) and mixes our files with the lecturer's. (c) hides plain files inside a script. With (b), our files are visible in br2-external, and the `$(BR2_EXTERNAL_..._PATH)` variable keeps the path machine-independent.
+Consequences: Overlays are copied in list order, so if both have the same file, ours wins (it's copied last). First file: `etc/modules-load.d/camera.conf` (`uvcvideo`), which replaces the by-hand fix on the Pi.
