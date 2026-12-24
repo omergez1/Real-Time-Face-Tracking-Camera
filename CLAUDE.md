@@ -47,11 +47,13 @@ to the lecturer. A working project that I don't understand is a failed project.
 11. **Never do destructive things without asking:** writing to the SD card / block devices,
     `make clean` / `distclean` in Buildroot (a full rebuild takes long), deleting files,
     force-pushing git.
-12. **Git workflow (D-019):** never commit directly on `main`. One branch per step, then a
-    Pull Request on GitHub, merged with "Create a merge commit". Commits are made as **me**
-    (my git identity, no Claude co-author line or Claude footer). I want to learn git, so by
-    default give me the git commands with an explanation and check my result; run them yourself
-    only when I ask. Ask before every push.
+12. **Git workflow (D-019):** never commit directly on `main`. **One branch per stage or
+    feature** (e.g. `stage2/servos`), with many small commits (docs included); **push often**
+    as a backup (after each working piece, at least at the end of each session); **one Pull
+    Request when the feature is done and tested**, merged with "Create a merge commit".
+    Commits are made as **me** (my git identity, no Claude co-author line or Claude footer).
+    I want to learn git: explain the git commands; run them yourself when I ask (I usually do).
+    Ask before every push.
 
 ### When you start a session
 

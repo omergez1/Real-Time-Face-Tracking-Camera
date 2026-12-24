@@ -158,6 +158,7 @@ Options: (a) commit directly on `main`  (b) a branch per step, merged locally wi
 Decision: (c). Branches are named by topic (e.g. `setup/include-buildroot`, `stage1/br2-external`). Commits are made with Omer's identity, without a Claude co-author line. Omer runs the git commands himself to learn git; Claude explains them and checks the result.
 Why: `main` always holds finished, reviewed work. Each PR shows the lecturer one step with its diff and discussion. A merge commit keeps the individual commits and shows where each branch was merged.
 Consequences: Every step ends with a push and a PR, which takes a little more time per step. The GitHub CLI (`gh`) isn't needed: PRs are opened on the website.
+Update (2026-12-24, after Stage 1): one branch per step turned out too fine-grained (separate branches for a status update or a one-line fix). From Stage 2 on: **one branch per stage or feature** (e.g. `stage2/servos`) with many small commits, docs and decision-log updates included. **Push often** (after each working piece, at least at the end of each session): a push only copies the branch to GitHub, it doesn't touch `main`, and it's our backup against VM crashes. **One PR when the feature is done and tested on the hardware.** In practice Omer asks Claude to run most git commands; Claude explains them.
 
 ## D-020: Root filesystem image size 512 MB
 Date: 2026-12-24 · Stage: 1
