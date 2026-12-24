@@ -158,3 +158,29 @@ Options: (a) commit directly on `main`  (b) a branch per step, merged locally wi
 Decision: (c). Branches are named by topic (e.g. `setup/include-buildroot`, `stage1/br2-external`). Commits are made with Omer's identity, without a Claude co-author line. Omer runs the git commands himself to learn git; Claude explains them and checks the result.
 Why: `main` always holds finished, reviewed work. Each PR shows the lecturer one step with its diff and discussion. A merge commit keeps the individual commits and shows where each branch was merged.
 Consequences: Every step ends with a push and a PR, which takes a little more time per step. The GitHub CLI (`gh`) isn't needed: PRs are opened on the website.
+
+## D-020: Root filesystem image size 512 MB
+Date: 2026-12-24 · Stage: 1
+Context: The course image has a 120 MB ext4 rootfs. OpenCV (core, imgproc, imgcodecs, dnn, objdetect) plus its dependencies, rsyslog and the test tools need much more. genimage makes the SD-card rootfs partition exactly as large as `rootfs.ext4`.
+Options: (a) 512 MB  (b) 1 GB or more  (c) keep it small and grow the partition on first boot (resize script)
+Decision: (a), set as `BR2_TARGET_ROOTFS_EXT2_SIZE="512M"` (menuconfig: Filesystem images → ext2/3/4 root filesystem → exact size).
+Why: Enough headroom for OpenCV, with room to spare. The image stays small to write (`dd` copies the whole 512 MB). A first-boot resize adds a script and risk for no real benefit.
+Consequences: Most of the 32 GB card stays unused. If the build fails with "No space left on device" while creating the rootfs, we raise the size. We'll check the real usage after the first build (`du` on `output/target`).
+
+## D-021: OpenCV 4 module set
+Date: 2026-12-24 · Stage: 1
+Context: OpenCV has ~30 modules (37 Buildroot options). Selecting all of them makes the image and the build much bigger.
+Options: (a) only what the design needs  (b) a broad set "in case we need it later"
+Decision: (a). Chosen: `opencv4`, `objdetect` (YuNet `cv::FaceDetectorYN`), `imgcodecs` + `jpeg support` (MJPEG decoding with `cv::imdecode`, debug snapshots). Forced on by Kconfig `select`: `dnn`, `imgproc`, `calib3d`, `features2d`, `flann`, `ml`, `protobuf`. Off: GUI toolkits, python, ffmpeg, gstreamer, tbb, other image formats, tests, extra data.
+Why: Small image and shorter build. Every module has a reason. Adding a module later only rebuilds OpenCV.
+Consequences: Buildroot quirk: the hidden symbol `BR2_PACKAGE_FREESWITCH_OPENCV4` (package/freeswitch/Config.in) has `default y` whenever OpenCV 4 is on, even though FreeSWITCH is off. It selects `highgui` and `objdetect`, and highgui selects `imgcodecs` and `videoio`. So:
+(1) `highgui` and `videoio` are built although we don't use them. With GUI "none" and no V4L/ffmpeg/gstreamer backend they are small, which is acceptable. We can't switch them off without editing Buildroot (C-01).
+(2) `savedefconfig` doesn't write `LIB_OBJDETECT`/`LIB_IMGCODECS`, because they're already implied. Our defconfig relies on this quirk for them. That's safe while we use this vendored Buildroot (D-018); if Buildroot is ever upgraded, check that objdetect is still enabled.
+
+## D-022: Camera capture with raw V4L2, not cv::VideoCapture
+Date: 2026-12-24 · Stage: 1 (decided before writing capture code, because it affects the OpenCV options)
+Context: The Capture thread must deliver the newest frame plus an exact capture time. FR-11 (command ≤ 150 ms after capture) is measured from that time.
+Options: (a) raw V4L2: `open`, `ioctl` (`VIDIOC_S_FMT`, `REQBUFS`, `QBUF`/`DQBUF`), `mmap` buffers  (b) `cv::VideoCapture` with the V4L2 backend
+Decision: (a)
+Why: We get the kernel's per-buffer timestamp and full control over buffer count and format, so latency is measured correctly. It also shows the Linux interfaces the course is about. (b) is ~10 lines but hides the buffers and timestamps.
+Consequences: ~150–200 lines of capture code. MJPEG frames are decoded with `cv::imdecode` (imgcodecs + jpeg). OpenCV's `v4l support` stays off. We still need to check whether the V4L2 buffer timestamp is CLOCK_MONOTONIC (flag `V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC`).
