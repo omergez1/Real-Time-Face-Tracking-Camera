@@ -1,6 +1,9 @@
 # Rotate the face tracker logs (D-012). Run hourly by crond (/etc/cron/crontabs/root),
 # so a file can grow a little past 1M before it is rotated.
 /var/log/tracker.log /var/log/timing.csv {
+	# /var/log -> /tmp is world-writable (mode 1777); logrotate refuses to rotate
+	# there unless told which user/group to act as. Only root writes these logs.
+	su root root
 	size 1M
 	rotate 5
 	compress
