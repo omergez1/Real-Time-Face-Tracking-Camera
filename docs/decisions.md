@@ -208,3 +208,12 @@ Options: (a) our own copy in the overlay, signalling `rsyslogd`  (b) leave it an
 Decision: (a). Same content as Buildroot's file, with `syslogd` → `rsyslogd`. Our files are rotated by `etc/logrotate.d/facetracker` (1M × 5, gzip, HUP rsyslogd).
 Why: A long-running device must not fill its RAM with logs. An overlay file replaces the package's file without editing Buildroot (C-01).
 Consequences: If Buildroot's logrotate.conf changes in a future version, our copy won't follow it. Cron: BusyBox crond reads `/etc/cron/crontabs` (`CONFIG_FEATURE_CROND_DIR="/etc/cron"`, on the rootfs), so only `etc/cron/crontabs/root` is needed. The `/etc/default/crond` planned in CLAUDE.md §3 is unnecessary.
+
+## D-026: Our own config.txt with the Pi 5 PWM overlay
+Date: 2026-12-24 · Stage: 1
+Context: Hardware PWM on GPIO12/13 (D-005) must be switched on by a device-tree overlay in the firmware's `config.txt`. The Pi 5's GPIOs come from the RP1 chip, so Pi 4 instructions may not apply.
+Options (file): (a) edit the course file `board/raspberrypi/config_5.txt`  (b) our own `br2-external/board/config.txt`, selected with `BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE`
+Options (overlay): (a) `pwm-2chan` with pins 12/13  (b) `pwm-pio` (RP1's programmable I/O block; any pin)  (c) software PWM (`pwm-gpio`)
+Decision: (b) for the file, a copy of the course file plus one line; (a) for the overlay: `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`.
+Why: The course file itself says "You should override this file using BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE", and C-01 keeps us out of Buildroot's files. On the Pi 5, `pwm-2chan` has no Pi 5 replacement in `overlay_map.dts`. Its `&pwm` target resolves to `rp1_pwm0` (bcm2712-rpi.dtsi), and its `&gpio` target to `rp1_gpio`. RP1's pinctrl driver (`pinctrl-rp1.c`) maps legacy function 4 (alt0) on GPIO12/13 to `pwm0`. The kernel has `CONFIG_PWM_RP1=y`, and `pwm-2chan.dtbo` is already installed in the boot partition's `overlays/`. It's a real hardware PWM, so there's no timing jitter from software, unlike (c). (b) is meant for pins without hardware PWM.
+Consequences: Expected on the Pi: `/sys/class/pwm/pwmchipN` for RP1 PWM0 (4 channels: GPIO12 = channel 0, GPIO13 = channel 1). The exact N must be checked on the board, not assumed. The i2c line from the course exercise is kept (harmless; not used).
