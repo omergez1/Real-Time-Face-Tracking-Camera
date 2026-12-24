@@ -1,0 +1,6 @@
+# Identifies this BR2_EXTERNAL tree to Buildroot.
+# "name" makes Buildroot define $(BR2_EXTERNAL_FACETRACKER_PATH), the absolute path of
+# this folder. Our defconfig uses it instead of hard-coded /home/... paths, so the
+# product builds on any machine where the repo is cloned.
+name: FACETRACKER
+desc: Real-Time Face Tracking Camera (Raspberry Pi 5)
