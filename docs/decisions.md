@@ -219,3 +219,20 @@ Options (overlay): (a) `pwm-2chan` with pins 12/13  (b) `pwm-pio` (RP1's program
 Decision: (b) for the file, a copy of the course file plus one line; (a) for the overlay: `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`.
 Why: The course file itself says "You should override this file using BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE", and C-01 keeps us out of Buildroot's files. On the Pi 5, `pwm-2chan` has no Pi 5 replacement in `overlay_map.dts`. Its `&pwm` target resolves to `rp1_pwm0` (bcm2712-rpi.dtsi), and its `&gpio` target to `rp1_gpio`. RP1's pinctrl driver (`pinctrl-rp1.c`) maps legacy function 4 (alt0) on GPIO12/13 to `pwm0`. The kernel has `CONFIG_PWM_RP1=y`, and `pwm-2chan.dtbo` is already installed in the boot partition's `overlays/`. It's a real hardware PWM, so there's no timing jitter from software, unlike (c). (b) is meant for pins without hardware PWM.
 Consequences: Expected on the Pi: `/sys/class/pwm/pwmchipN` for RP1 PWM0 (4 channels: GPIO12 = channel 0, GPIO13 = channel 1). The exact N must be checked on the board, not assumed. The i2c line from the course exercise is kept (harmless; not used).
+
+## D-027: Servo angles are signed around the centre; calibration is in microseconds
+Date: 2026-12-26 · Stage: 2
+Context: The servo layer turns an angle into a PWM pulse width. We need one angle convention for the whole program (PID, search positions, limits) and a unit for the calibration values.
+Options (angles): (a) signed, −90° … 0° … +90°, 0 = straight ahead  (b) the servo's native 0° … 180°, centre = 90°
+Options (units): (a) calibration in whole microseconds (e.g. 500 … 2500)  (b) nanoseconds everywhere (sysfs's unit)
+Decision: (a) and (a).
+Why: With signed angles, "centre the servos" is 0°, and the sign of the PID's correction maps directly to the direction of movement. Microseconds are the datasheet's unit (0.5–2.5 ms, ~11.1 µs/°) and the unit we'll read during calibration, so the numbers stay readable. The conversion to nanoseconds happens in one place, the sysfs layer.
+Consequences: Each axis is calibrated with the pulse that gives −90° and the pulse that gives +90°, measured per servo. A reversed servo is simply calibrated with the two pulses swapped. Safe angle limits (bracket, C-05) are stored separately and every command is clamped to them.
+
+## D-028: Unit tests with GoogleTest, run on the PC
+Date: 2026-12-26 · Stage: 2
+Context: Logic modules (mapping, clamping, later PID, state machine, target selection) need unit tests (D-015). They should run fast, without hardware.
+Options: (a) GoogleTest, fetched by CMake (`FetchContent`)  (b) doctest (single header in the repo)  (c) plain `assert()` in a `main()`
+Decision: (a). Tests run natively on the PC (`ctest`). The cross-compiled Pi build doesn't build them.
+Why: GoogleTest is the industry standard, with named test cases, clear failure messages, and the rest of the tests still running after a failure. Testing on the PC catches logic bugs (e.g. a clamping bug that would send a 3 ms pulse) before any pulse reaches a servo, and the change → test loop takes seconds.
+Consequences: The first test build needs internet (CMake downloads GoogleTest once into the build folder). Nothing from GoogleTest goes into the Pi image.

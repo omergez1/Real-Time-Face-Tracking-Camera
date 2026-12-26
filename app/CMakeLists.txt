@@ -1,0 +1,22 @@
+# Face tracker application.
+# On the PC:  cmake -B build && cmake --build build && ctest --test-dir build
+# For the Pi: cross-compiled with Buildroot's toolchain file (tests are not built there).
+cmake_minimum_required(VERSION 3.16)
+project(facetracker LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)          # D-027/D-028: C++17 on the PC and on the Pi
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)       # plain -std=c++17, not GNU extensions
+
+add_compile_options(-Wall -Wextra -Wpedantic)
+
+# Pure logic, no hardware: used by the Pi program and by the unit tests.
+add_library(servo_mapping STATIC src/servo_mapping.cpp)
+target_include_directories(servo_mapping PUBLIC src)
+
+# include(CTest) adds the BUILD_TESTING option (ON by default).
+# Buildroot passes -DBUILD_TESTING=OFF, so the Pi build skips the tests.
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
