@@ -14,6 +14,10 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 add_library(servo_mapping STATIC src/servo_mapping.cpp)
 target_include_directories(servo_mapping PUBLIC src)
 
+# sysfs PWM access. Talks to files only, so it can be tested on the PC against a fake folder.
+add_library(pwm_channel STATIC src/pwm_channel.cpp)
+target_include_directories(pwm_channel PUBLIC src)
+
 # include(CTest) adds the BUILD_TESTING option (ON by default).
 # Buildroot passes -DBUILD_TESTING=OFF, so the Pi build skips the tests.
 include(CTest)

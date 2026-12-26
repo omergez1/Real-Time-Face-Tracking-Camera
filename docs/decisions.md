@@ -236,3 +236,14 @@ Options: (a) GoogleTest, fetched by CMake (`FetchContent`)  (b) doctest (single 
 Decision: (a). Tests run natively on the PC (`ctest`). The cross-compiled Pi build doesn't build them.
 Why: GoogleTest is the industry standard, with named test cases, clear failure messages, and the rest of the tests still running after a failure. Testing on the PC catches logic bugs (e.g. a clamping bug that would send a 3 ms pulse) before any pulse reaches a servo, and the change → test loop takes seconds.
 Consequences: The first test build needs internet (CMake downloads GoogleTest once into the build folder). Nothing from GoogleTest goes into the Pi image.
+
+## D-029: sysfs PWM layer: PwmChannel class (find chip by path, RAII, exceptions in setup only, testable root)
+Date: 2026-12-26 · Stage: 2
+Context: The servo pulses are produced by RP1 PWM0 (GPIO12 = channel 0, GPIO13 = channel 1), controlled through `/sys/class/pwm` (kernel doc: `Documentation/driver-api/pwm.rst`). The class must be safe, cheap in the 20 ms loop, and testable without the Pi.
+Options and decisions:
+- Finding the chip: (a) search `/sys/class/pwm/pwmchip*` for the one whose device path contains `98000.pwm`  (b) hard-code `pwmchip0` → **(a)**: the number may change; the device address doesn't.
+- On exit: (a) the destructor writes `enable = 0` (servo goes limp)  (b) keep the last pulse → **(a)**, using RAII: the destructor always runs when the object goes away, so the cleanup can't be forgotten.
+- Errors: (a) setup failures throw `std::runtime_error` (with the errno text); `setPulseUs()` returns `bool`  (b) return codes everywhere → **(a)**: a constructor can't return an error code; the per-tick call stays simple, and the Control thread decides what to do.
+- Testability: (a) the sysfs root folder is a constructor parameter (default `/sys/class/pwm`)  (b) fixed path → **(a)**: unit tests run against a fake sysfs tree in a temporary folder.
+Why: As above. Plus: `duty_cycle` is opened once and rewritten with `pwrite()` (no open/close per tick, CLAUDE.md §8). The µs → ns conversion happens only here (D-027). An already exported channel is reused (no EBUSY after a crash). The duty cycle is set to 0 before the period, because the kernel rejects duty > period.
+Consequences: After the program ends the servos are unpowered and the tilt axis may sag. The tests can't check that `export` creates `pwmN/` (only the kernel does that); that is checked on the Pi. RP1's PWM clock is 50 MHz (`assigned-clock-rates` in rp1.dtsi), so pulse widths are rounded to 20 ns steps, far below the servo's ~5 µs deadband.
