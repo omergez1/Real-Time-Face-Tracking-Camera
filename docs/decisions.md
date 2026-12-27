@@ -301,3 +301,14 @@ Options: (a) YUYV: raw, uncompressed (2 bytes per pixel, ~614 KB per frame)  (b)
 Decision: (a), with the format as a parameter of the capture code so MJPEG can be measured if YUYV causes trouble.
 Why: Only a cheap colour conversion (YUYV → BGR) per frame instead of a JPEG decode: less CPU and less latency, and the CPU is the tightest resource (C-04, YuNet also runs on it). Exact pixels, no compression artefacts.
 Consequences: ~18 MB/s over USB 2.0 at 30 fps: within what USB 2.0 can carry, but a large share of it. If frames are dropped or the camera lowers the fps (e.g. in low light), switch to MJPEG and compare the measured CPU time and latency.
+
+## D-036: V4L2 capture design: 4 buffers with "newest only", poll() with a timeout, no OpenCV in capture, check the timestamp clock
+Date: 2026-12-27 · Stage: 3
+Context: The capture class (raw V4L2, D-022) must give Vision the newest frame with a trustworthy capture time, and must never hang.
+Options and decisions:
+- Buffers: (a) 4 mmap'ed buffers; when several frames are ready, keep the newest and give the older ones straight back  (b) 2 buffers  (c) read() copies → **(a)**: the driver always has an empty buffer to fill while we hold one (no frames lost), and we never work on an old frame (CLAUDE.md §7). mmap: the frame reaches us without a copy.
+- Waiting: (a) `poll()` with a 1 s timeout, device opened `O_NONBLOCK`  (b) blocking `VIDIOC_DQBUF`  (c) busy loop → **(a)**: sleeps without using CPU, and an unplugged or stuck camera gives a timeout (→ Fault) instead of hanging forever; shutdown can stop the thread.
+- Colour conversion: (a) outside the capture class (`cv::cvtColor` in Vision)  (b) inside → **(a)**: the class stays plain V4L2 with one job and no OpenCV.
+- Timestamps: (a) read the buffer flags and report the clock (`V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC`, start/end of frame)  (b) assume → **(a)**, as CLAUDE.md §13 asks. If it's not monotonic, we'd stamp frames ourselves with `clock_gettime(CLOCK_MONOTONIC)` on arrival.
+Why: as above.
+Consequences: A `Frame` points into a driver buffer and is valid only until the next `grabNewest()`; the capture thread must copy it before handing it to Vision. The driver may change the format silently, so the class checks and refuses anything but exactly what was asked (640×480 YUYV). V4L2 can't be unit-tested on the PC; it's tested on the Pi with `capture_test`.

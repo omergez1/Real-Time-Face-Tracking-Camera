@@ -26,6 +26,22 @@ target_link_libraries(config PUBLIC servo_mapping)
 add_executable(servo_test src/servo_test.cpp)
 target_link_libraries(servo_test PRIVATE pwm_channel config)
 
+# Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
+# but it needs a real camera, so it is tested on the Pi with capture_test.
+add_library(v4l2_capture STATIC src/v4l2_capture.cpp)
+target_include_directories(v4l2_capture PUBLIC src)
+
+# OpenCV is only in the Pi build (Buildroot's staging folder), not on the PC.
+# Programs that need it are built only when CMake finds it.
+find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs)
+if(OpenCV_FOUND)
+    # Stage 3 tool: measure fps, lost frames, timestamps; save one frame as JPEG.
+    add_executable(capture_test src/capture_test.cpp)
+    target_link_libraries(capture_test PRIVATE v4l2_capture ${OpenCV_LIBS})
+else()
+    message(STATUS "OpenCV not found: skipping capture_test (it is built for the Pi)")
+endif()
+
 # include(CTest) adds the BUILD_TESTING option (ON by default).
 # Buildroot passes -DBUILD_TESTING=OFF, so the Pi build skips the tests.
 include(CTest)
