@@ -47,11 +47,13 @@ to the lecturer. A working project that I don't understand is a failed project.
 11. **Never do destructive things without asking:** writing to the SD card / block devices,
     `make clean` / `distclean` in Buildroot (a full rebuild takes long), deleting files,
     force-pushing git.
-12. **Git workflow (D-019):** never commit directly on `main`. One branch per step, then a
-    Pull Request on GitHub, merged with "Create a merge commit". Commits are made as **me**
-    (my git identity, no Claude co-author line or Claude footer). I want to learn git, so by
-    default give me the git commands with an explanation and check my result; run them yourself
-    only when I ask. Ask before every push.
+12. **Git workflow (D-019):** never commit directly on `main`. **One branch per stage or
+    feature** (e.g. `stage2/servos`), with many small commits (docs included); **push often**
+    as a backup (after each working piece, at least at the end of each session); **one Pull
+    Request when the feature is done and tested**, merged with "Create a merge commit".
+    Commits are made as **me** (my git identity, no Claude co-author line or Claude footer).
+    I want to learn git: explain the git commands; run them yourself when I ask (I usually do).
+    Ask before every push.
 
 ### When you start a session
 
@@ -93,14 +95,14 @@ Consequences:
 
 ## 3. Status
 
-**Last updated: 2026-12-24.** Keep this section current at the end of every step, so a new
+**Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) next
+### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) DONE ✅, Stage 3 (Vision) next
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
-  (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket partly assembled;
-  servo horns stay loose until we can centre the servos with PWM (Stage 2).
+  (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
+  **MG90S** servos (D-030 reverted); servo horns stay loose until we can centre the servos with PWM.
 - **Repo and workflow** (D-016…D-019): GitHub `omergez1/Real-Time-Face-Tracking-Camera`,
   Buildroot vendored in the repo, branch → PR → merge commit.
 - **Product configuration, all in git** (`br2-external/`, D-017…D-026):
@@ -152,10 +154,24 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 - Rebuild + reflash only at milestones (new packages, kernel, `config.txt`, app package).
 
 ### Next steps
-1. **Stage 2 (servos):** servo layer (sysfs PWM), calibration of each axis, mechanical assembly.
-   Start with PC-only code: angle ↔ pulse mapping + unit tests. Open decisions: angle convention
-   (proposed: signed −90…+90, 0 = straight ahead), calibration in µs, GoogleTest, C++17.
-2. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+1. **Stage 2 (servos) DONE (2026-12-27), branch `stage2/servos`:**
+   - Code (`app/`, C++17): `servo_mapping` (angle ↔ pulse, D-027/D-034), `PwmChannel` (sysfs PWM, RAII,
+     D-029), `config` (`/etc/facetracker.conf`, strict errors, D-033), `servo_test` tool (pulse mode for
+     calibration, `a <deg>` angle mode through the config). 30 GoogleTest tests on the PC (D-028).
+   - Cross-compile: `cmake -S app -B app/build-pi -DCMAKE_TOOLCHAIN_FILE=rpi-buildroot-2026.08/output/host/share/buildroot/toolchainfile.cmake -DBUILD_TESTING=OFF`,
+     then `scp app/build-pi/servo_test root@<pi-ip>:/root/`.
+   - Hardware: MG90S servos (D-030 reverted), +pan = right, +tilt = up, smaller pulse = + on both (D-031).
+     Calibration (D-032/D-034): pan 0°/+45° = 1500/1000 µs, ±85°; tilt 0°/+45° = 1200/700 µs, −30°…+45°.
+   - Integration test passed: both axes move to commanded angles, clamps hold, a broken config stops the
+     tool before anything moves.
+   - Lessons: shared GND is pin 34 (not 31; a missing ground makes the servo twitch by itself). One servo
+     was briefly powered with reversed polarity: replaced, marked "suspect". A faint hum while holding is normal.
+   - Known gap: `servo_test` doesn't catch SIGHUP (SSH drop) → PWM stays enabled. The real program's
+     signal handling (Stage 4/6) must cover SIGHUP too, or the service has no terminal anyway.
+   - **Next: Stage 3 (vision):** V4L2 capture (raw V4L2, D-022), YUYV vs MJPEG decision, YuNet.
+2. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+   BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
+3. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)
@@ -238,13 +254,14 @@ Notes:
 |---|---|
 | Board | Raspberry Pi 5, 4 GB (Cortex-A76 ×4, 2.4 GHz; RP1 I/O chip). Official 27 W USB-C supply. Active cooler (optional). microSD 32 GB. |
 | Camera | USB HD webcam, 2 MP, **UVC** class → kernel driver `uvcvideo` → V4L2 `/dev/video0`. Used at 640×480. Probably delivers **MJPEG** at that size (check with `v4l2-ctl --list-formats-ext`). |
-| Servos | 2× **MG90S** (metal gear) on a pan/tilt bracket, plus spares. |
+| Servos | 2× **MG90S** (metal gear) on a pan/tilt bracket, plus spares (SG90 spares too). Wires: brown = GND, red = +5 V, orange = signal. |
 | Servo power | Separate **5 V 3 A** supply, 5.5×2.1 barrel → screw-terminal adapter → breadboard rail with a **470 µF 10 V** electrolytic capacitor across 5 V/GND. |
 | Wiring | Pan signal → **GPIO12 (pin 32)**; tilt signal → **GPIO13 (pin 33)**; servo GND ↔ Pi GND (**shared ground is required** so the signal has a reference). Servo 5 V is **not** connected to the Pi. |
 | Console | USB-serial cable + **minicom** (already working). **SSH to the Pi works**, which we use for development (scp deploys, running commands). |
 
 ### MG90S facts we rely on
 - 4.8–6 V, 1.8 kg·cm at 4.8 V, 0.1 s/60°, 13.4 g, ~180° travel (±90°).
+  Never drive it into an end stop (a buzzing servo is stalled); calibrate in small steps.
 - Control: 50 Hz PWM (20 ms period). Pulse width ≈ **0.5–2.5 ms** sets an **absolute angle**
   → ≈ **11.1 µs per degree**. Deadband ≈ 5 µs.
 - It's an analog servo with its own internal position loop (potentiometer + P-controller).

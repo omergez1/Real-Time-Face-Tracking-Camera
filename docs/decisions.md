@@ -28,6 +28,7 @@ Options: (a) SG90 (plastic gears)  (b) MG90S (metal gears)
 Decision: (b)
 Why: Metal gears survive constant movement and a stall at the limits better. Same size, pulse format and bracket fit as the SG90, with slightly more torque.
 Consequences: A slightly higher current draw (part of the reason for D-004).
+(D-030 replaced this for a few hours on 2026-12-27 and was reverted: D-003 stands.)
 
 ## D-004: Separate 5 V 3 A servo supply with a 470 µF bulk capacitor
 Date: 2026-12-21 · Stage: PDR
@@ -158,6 +159,7 @@ Options: (a) commit directly on `main`  (b) a branch per step, merged locally wi
 Decision: (c). Branches are named by topic (e.g. `setup/include-buildroot`, `stage1/br2-external`). Commits are made with Omer's identity, without a Claude co-author line. Omer runs the git commands himself to learn git; Claude explains them and checks the result.
 Why: `main` always holds finished, reviewed work. Each PR shows the lecturer one step with its diff and discussion. A merge commit keeps the individual commits and shows where each branch was merged.
 Consequences: Every step ends with a push and a PR, which takes a little more time per step. The GitHub CLI (`gh`) isn't needed: PRs are opened on the website.
+Update (2026-12-24, after Stage 1): one branch per step turned out too fine-grained (separate branches for a status update or a one-line fix). From Stage 2 on: **one branch per stage or feature** (e.g. `stage2/servos`) with many small commits, docs and decision-log updates included. **Push often** (after each working piece, at least at the end of each session): a push only copies the branch to GitHub, it doesn't touch `main`, and it's our backup against VM crashes. **One PR when the feature is done and tested on the hardware.** In practice Omer asks Claude to run most git commands; Claude explains them.
 
 ## D-020: Root filesystem image size 512 MB
 Date: 2026-12-24 · Stage: 1
@@ -218,3 +220,76 @@ Options (overlay): (a) `pwm-2chan` with pins 12/13  (b) `pwm-pio` (RP1's program
 Decision: (b) for the file, a copy of the course file plus one line; (a) for the overlay: `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`.
 Why: The course file itself says "You should override this file using BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE", and C-01 keeps us out of Buildroot's files. On the Pi 5, `pwm-2chan` has no Pi 5 replacement in `overlay_map.dts`. Its `&pwm` target resolves to `rp1_pwm0` (bcm2712-rpi.dtsi), and its `&gpio` target to `rp1_gpio`. RP1's pinctrl driver (`pinctrl-rp1.c`) maps legacy function 4 (alt0) on GPIO12/13 to `pwm0`. The kernel has `CONFIG_PWM_RP1=y`, and `pwm-2chan.dtbo` is already installed in the boot partition's `overlays/`. It's a real hardware PWM, so there's no timing jitter from software, unlike (c). (b) is meant for pins without hardware PWM.
 Consequences: Expected on the Pi: `/sys/class/pwm/pwmchipN` for RP1 PWM0 (4 channels: GPIO12 = channel 0, GPIO13 = channel 1). The exact N must be checked on the board, not assumed. The i2c line from the course exercise is kept (harmless; not used).
+
+## D-027: Servo angles are signed around the centre; calibration is in microseconds
+Date: 2026-12-26 · Stage: 2
+Context: The servo layer turns an angle into a PWM pulse width. We need one angle convention for the whole program (PID, search positions, limits) and a unit for the calibration values.
+Options (angles): (a) signed, −90° … 0° … +90°, 0 = straight ahead  (b) the servo's native 0° … 180°, centre = 90°
+Options (units): (a) calibration in whole microseconds (e.g. 500 … 2500)  (b) nanoseconds everywhere (sysfs's unit)
+Decision: (a) and (a).
+Why: With signed angles, "centre the servos" is 0°, and the sign of the PID's correction maps directly to the direction of movement. Microseconds are the datasheet's unit (0.5–2.5 ms, ~11.1 µs/°) and the unit we'll read during calibration, so the numbers stay readable. The conversion to nanoseconds happens in one place, the sysfs layer.
+Consequences: Each axis is calibrated with the pulse that gives −90° and the pulse that gives +90°, measured per servo. A reversed servo is simply calibrated with the two pulses swapped. Safe angle limits (bracket, C-05) are stored separately and every command is clamped to them.
+
+## D-028: Unit tests with GoogleTest, run on the PC
+Date: 2026-12-26 · Stage: 2
+Context: Logic modules (mapping, clamping, later PID, state machine, target selection) need unit tests (D-015). They should run fast, without hardware.
+Options: (a) GoogleTest, fetched by CMake (`FetchContent`)  (b) doctest (single header in the repo)  (c) plain `assert()` in a `main()`
+Decision: (a). Tests run natively on the PC (`ctest`). The cross-compiled Pi build doesn't build them.
+Why: GoogleTest is the industry standard, with named test cases, clear failure messages, and the rest of the tests still running after a failure. Testing on the PC catches logic bugs (e.g. a clamping bug that would send a 3 ms pulse) before any pulse reaches a servo, and the change → test loop takes seconds.
+Consequences: The first test build needs internet (CMake downloads GoogleTest once into the build folder). Nothing from GoogleTest goes into the Pi image.
+
+## D-029: sysfs PWM layer: PwmChannel class (find chip by path, RAII, exceptions in setup only, testable root)
+Date: 2026-12-26 · Stage: 2
+Context: The servo pulses are produced by RP1 PWM0 (GPIO12 = channel 0, GPIO13 = channel 1), controlled through `/sys/class/pwm` (kernel doc: `Documentation/driver-api/pwm.rst`). The class must be safe, cheap in the 20 ms loop, and testable without the Pi.
+Options and decisions:
+- Finding the chip: (a) search `/sys/class/pwm/pwmchip*` for the one whose device path contains `98000.pwm`  (b) hard-code `pwmchip0` → **(a)**: the number may change; the device address doesn't.
+- On exit: (a) the destructor writes `enable = 0` (servo goes limp)  (b) keep the last pulse → **(a)**, using RAII: the destructor always runs when the object goes away, so the cleanup can't be forgotten.
+- Errors: (a) setup failures throw `std::runtime_error` (with the errno text); `setPulseUs()` returns `bool`  (b) return codes everywhere → **(a)**: a constructor can't return an error code; the per-tick call stays simple, and the Control thread decides what to do.
+- Testability: (a) the sysfs root folder is a constructor parameter (default `/sys/class/pwm`)  (b) fixed path → **(a)**: unit tests run against a fake sysfs tree in a temporary folder.
+Why: As above. Plus: `duty_cycle` is opened once and rewritten with `pwrite()` (no open/close per tick, CLAUDE.md §8). The µs → ns conversion happens only here (D-027). An already exported channel is reused (no EBUSY after a crash). The duty cycle is set to 0 before the period, because the kernel rejects duty > period.
+Consequences: After the program ends the servos are unpowered and the tilt axis may sag. The tests can't check that `export` creates `pwmN/` (only the kernel does that); that is checked on the Pi. RP1's PWM clock is 50 MHz (`assigned-clock-rates` in rp1.dtsi), so pulse widths are rounded to 20 ns steps, far below the servo's ~5 µs deadband.
+
+## D-030: SG90 servos instead of MG90S (REVERTED, D-003 stands)
+Date: 2026-12-27 · Stage: 2
+**Reverted the same day:** the MG90S does fit the bracket after all. Both MG90S servos were wired and tested (centre hold, 1000 µs = clockwise). The text below is kept as history.
+Context: During assembly the MG90S servos didn't fit the pan/tilt bracket. The SG90 (plastic gears) fits; spares are available.
+Options: (a) SG90 in the current bracket  (b) a different bracket for the MG90S (order and wait)
+Decision: (a)
+Why: Same wiring (brown = GND, red = +5 V, orange = signal), same 50 Hz signal and a similar pulse range, so no code or wiring changes. It keeps the schedule (C-03). The camera is light enough for the SG90's torque.
+Consequences: Plastic gears strip more easily when driven against an end stop. Calibration therefore creeps towards each limit in small steps and stops before the servo buzzes, and every command is clamped to the calibrated limits (D-027). A bit less current than the MG90S, so D-004 stays as it is.
+
+## D-031: Angle signs: +pan = turn right, +tilt = look up
+Date: 2026-12-27 · Stage: 2
+Context: D-027 gives signed angles but not which way is positive. The first servo test showed that on our pan servo a smaller pulse (1000 µs) turns it clockwise seen from above.
+Options: (a) +pan = turn right (seen from behind the camera), +tilt = up  (b) + = the servo's natural direction (larger pulse = +)
+Decision: (a)
+Why: Image x grows to the right, so a face right of centre (positive dx) needs a positive pan correction: the pan PID needs no hidden minus sign. "Up" is the natural meaning of +tilt for a person.
+Consequences: Our pan servo is "reversed": it is calibrated with pulse_at_plus90_us < pulse_at_minus90_us (handled by D-027, covered by the ReversedServoSwapsThePulses test). Image y grows downward, so the tilt PID needs one sign flip (Stage 4). Checked on the MG90S servos (2026-12-27): on both axes a smaller pulse gives a + angle (1000 µs: pan turns right / clockwise from above, tilt looks up), so both axes are calibrated with pulse_at_plus90_us < pulse_at_minus90_us.
+
+## D-032: Servo calibration values (MG90S, as assembled)
+Date: 2026-12-27 · Stage: 2
+Context: The program commands angles; `pulseForAngle()` needs, per axis, the pulses at −90° and +90° (the two ends of a straight line, D-027) and the allowed angle range. Measured with `servo_test` on the assembled bracket.
+Measurements: Pan: centred at 1500 µs, 500…2500 µs moves freely (no contact, cable OK). Tilt: level at 1200 µs (the horn sits a tooth or two off), 500 µs ≈ looking almost straight up, 1850 µs = lowest possible (1800 taken as the safe end).
+Options (scale): (a) the datasheet scale, ~11.1 µs/° (1000 µs per 90°), from the measured 0° point  (b) measure the pulse at ±45° on each axis with a protractor/level app
+Decision: (a), with these values (stored as 0°/+45° pulses since D-034: pan 1500/1000 µs, tilt 1200/700 µs):
+- Pan: pulse_at_plus90 = 500 µs, pulse_at_minus90 = 2500 µs, limits −85° … +85° (2444 … 556 µs).
+- Tilt: pulse_at_plus90 = 200 µs, pulse_at_minus90 = 2200 µs (0° = 1200 µs), limits −30° (down) … +45° (up) (1533 … 700 µs).
+Why: The exact scale barely matters: tracking corrects using the face's position in the image (the loop closes on pixels), and search positions are far apart compared with the 60° field of view. What protects the hardware is the limits, and those were measured. Pan ±85° keeps the gears off the end stops. Tilt uses a useful subset: above +45° there's only ceiling, below −30° only the table. Tilt's 200 µs is never sent; it's where the line reaches +90°, and the angle clamp keeps every command inside the limits.
+Consequences: Angles may be off by a few degrees from true degrees; acceptable for the reasons above. If a horn is refitted, the 0° point must be measured again. The values must be changeable without recompiling (customer wish): where they are stored is decided separately.
+
+## D-033: Calibration in a config file, /etc/facetracker.conf, with strict error handling
+Date: 2026-12-27 · Stage: 2
+Context: The customer must be able to change the servo calibration (D-032) without recompiling or rebuilding the image.
+Options (where): (a) a text file `/etc/facetracker.conf`, `key = value` lines, `#` comments, our own small parser  (b) command-line options in the init script  (c) Buildroot package options (rebuild needed)  (d) JSON + a library
+Options (bad file): (a) strict: a broken line, unknown key or unsafe value stops the program (Fault)  (b) lenient: skip bad lines and carry on
+Decision: file (a), strict (a). File missing → built-in defaults (= D-032) plus a LOG_WARNING.
+Why: `/etc/<name>.conf` is how Linux services are usually configured; editing one text file and restarting is easy for a customer, and the parser is small and unit-tested on the PC. Later settings (PID gain, dead zone…) fit in the same file. Strict, because a typo in a limit could drive a servo into the bracket: it's better not to start than to move somewhere dangerous.
+Consequences: The file lives in the rootfs overlay (`br2-external/board/rootfs-overlay/etc/facetracker.conf`), so every image ships with our values. Values are checked at startup (for example: min < max, and the pulses at the angle limits stay within 500…2500 µs).
+
+## D-034: Calibrate with the pulses at 0° and +45° instead of the ±90° line ends (changes D-027)
+Date: 2026-12-27 · Stage: 2
+Context: D-027 described each axis by the pulses at −90° and +90°. Because the tilt horn sits a tooth or two off (level = 1200 µs), the tilt line reaches +90° at 200 µs: a number outside the servo's 500…2500 µs range that appeared in the config file and confused a reader (Omer, and a customer would be too), even though it is never sent.
+Options: (a) keep the ±90° ends and explain them in a comment  (b) the pulses at 0° (straight ahead / level) and at +45° (right / up)  (c) the pulse at 0° plus a signed µs-per-degree
+Decision: (b)
+Why: Every number in the config file is a real, reachable pulse that can be measured with `servo_test` by looking at the camera. Same straight-line model and the same pulses as before (pan 2444…556 µs, tilt 1533…700 µs, tilt level 1200 µs), so the behaviour doesn't change. (c) is shorter but its minus sign for the direction is easy to get wrong.
+Consequences: `ServoCalibration` has `pulse_at_zero_us` and `pulse_at_plus45_us`; `pulseForAngle` = zero + angle × (plus45 − zero) / 45. Config keys renamed (`*.pulse_at_zero_us`, `*.pulse_at_plus45_us`). The two pulses must differ (otherwise the line is flat).
