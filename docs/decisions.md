@@ -272,7 +272,7 @@ Context: The program commands angles; `pulseForAngle()` needs, per axis, the pul
 Measurements: Pan: centred at 1500 µs, 500…2500 µs moves freely (no contact, cable OK). Tilt: level at 1200 µs (the horn sits a tooth or two off), 500 µs ≈ looking almost straight up, 1850 µs = lowest possible (1800 taken as the safe end).
 Options (scale): (a) the datasheet scale, ~11.1 µs/° (1000 µs per 90°), from the measured 0° point  (b) measure the pulse at ±45° on each axis with a protractor/level app
 Decision: (a), with these values:
-- Pan: pulse_at_plus90 = 500 µs, pulse_at_minus90 = 2500 µs, limits −85° … +85° (555 … 2445 µs).
+- Pan: pulse_at_plus90 = 500 µs, pulse_at_minus90 = 2500 µs, limits −85° … +85° (2444 … 556 µs).
 - Tilt: pulse_at_plus90 = 200 µs, pulse_at_minus90 = 2200 µs (0° = 1200 µs), limits −30° (down) … +45° (up) (1533 … 700 µs).
 Why: The exact scale barely matters: tracking corrects using the face's position in the image (the loop closes on pixels), and search positions are far apart compared with the 60° field of view. What protects the hardware is the limits, and those were measured. Pan ±85° keeps the gears off the end stops. Tilt uses a useful subset: above +45° there's only ceiling, below −30° only the table. Tilt's 200 µs is never sent; it's where the line reaches +90°, and the angle clamp keeps every command inside the limits.
 Consequences: Angles may be off by a few degrees from true degrees; acceptable for the reasons above. If a horn is refitted, the 0° point must be measured again. The values must be changeable without recompiling (customer wish): where they are stored is decided separately.
