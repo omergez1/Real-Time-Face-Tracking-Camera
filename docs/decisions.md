@@ -293,3 +293,11 @@ Options: (a) keep the ±90° ends and explain them in a comment  (b) the pulses 
 Decision: (b)
 Why: Every number in the config file is a real, reachable pulse that can be measured with `servo_test` by looking at the camera. Same straight-line model and the same pulses as before (pan 2444…556 µs, tilt 1533…700 µs, tilt level 1200 µs), so the behaviour doesn't change. (c) is shorter but its minus sign for the direction is easy to get wrong.
 Consequences: `ServoCalibration` has `pulse_at_zero_us` and `pulse_at_plus45_us`; `pulseForAngle` = zero + angle × (plus45 − zero) / 45. Config keys renamed (`*.pulse_at_zero_us`, `*.pulse_at_plus45_us`). The two pulses must differ (otherwise the line is flat).
+
+## D-035: Camera pixel format YUYV, MJPEG as the fallback
+Date: 2026-12-27 · Stage: 3
+Context: At 640×480 the camera offers MJPG, H264 and YUYV, each at 30 or 25 fps (`v4l2-ctl --list-formats-ext`). YuNet needs a BGR image. H264 is out: it's a video stream that needs a full video decoder.
+Options: (a) YUYV: raw, uncompressed (2 bytes per pixel, ~614 KB per frame)  (b) MJPEG: every frame is a JPEG (~30–60 KB)
+Decision: (a), with the format as a parameter of the capture code so MJPEG can be measured if YUYV causes trouble.
+Why: Only a cheap colour conversion (YUYV → BGR) per frame instead of a JPEG decode: less CPU and less latency, and the CPU is the tightest resource (C-04, YuNet also runs on it). Exact pixels, no compression artefacts.
+Consequences: ~18 MB/s over USB 2.0 at 30 fps: within what USB 2.0 can carry, but a large share of it. If frames are dropped or the camera lowers the fps (e.g. in low light), switch to MJPEG and compare the measured CPU time and latency.
