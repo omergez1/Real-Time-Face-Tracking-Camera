@@ -102,7 +102,7 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
-  **SG90** servos (D-030); servo horns stay loose until we can centre the servos with PWM.
+  **MG90S** servos (D-030 reverted); servo horns stay loose until we can centre the servos with PWM.
 - **Repo and workflow** (D-016…D-019): GitHub `omergez1/Real-Time-Face-Tracking-Camera`,
   Buildroot vendored in the repo, branch → PR → merge commit.
 - **Product configuration, all in git** (`br2-external/`, D-017…D-026):
@@ -156,8 +156,8 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Next steps
 1. **Stage 2 (servos), branch `stage2/servos`:** done on the PC: angle ↔ pulse mapping
    (`servo_mapping`, D-027) and the sysfs `PwmChannel` class (D-029), 16 GoogleTest tests (D-028),
-   C++17; cross-compile checked. Next: interactive `servo_test` tool on the Pi → first pulses,
-   fit the horns at 1500 µs, calibrate each axis (record limits), Stage 2 integration test, PR.
+   C++17; cross-compile checked. `servo_test` works on the Pi: both servos hold 1500 µs, 1000 µs =
+   clockwise; +pan = right (D-031). Lesson: shared GND is pin 34 (not 31). Next: tilt direction, fit the horns at 1500 µs, calibrate each axis (record limits), Stage 2 integration test, PR.
 2. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
@@ -241,14 +241,14 @@ Notes:
 |---|---|
 | Board | Raspberry Pi 5, 4 GB (Cortex-A76 ×4, 2.4 GHz; RP1 I/O chip). Official 27 W USB-C supply. Active cooler (optional). microSD 32 GB. |
 | Camera | USB HD webcam, 2 MP, **UVC** class → kernel driver `uvcvideo` → V4L2 `/dev/video0`. Used at 640×480. Probably delivers **MJPEG** at that size (check with `v4l2-ctl --list-formats-ext`). |
-| Servos | 2× **SG90** (plastic gear) on a pan/tilt bracket, plus spares (D-030: the MG90S didn't fit the bracket). Wires: brown = GND, red = +5 V, orange = signal. |
+| Servos | 2× **MG90S** (metal gear) on a pan/tilt bracket, plus spares (SG90 spares too). Wires: brown = GND, red = +5 V, orange = signal. |
 | Servo power | Separate **5 V 3 A** supply, 5.5×2.1 barrel → screw-terminal adapter → breadboard rail with a **470 µF 10 V** electrolytic capacitor across 5 V/GND. |
 | Wiring | Pan signal → **GPIO12 (pin 32)**; tilt signal → **GPIO13 (pin 33)**; servo GND ↔ Pi GND (**shared ground is required** so the signal has a reference). Servo 5 V is **not** connected to the Pi. |
 | Console | USB-serial cable + **minicom** (already working). **SSH to the Pi works**, which we use for development (scp deploys, running commands). |
 
-### SG90 facts we rely on (same signal as the MG90S we first planned)
-- 4.8–6 V, ~1.8 kg·cm at 4.8 V (datasheet), 0.1 s/60°, 9 g, ~180° travel (±90°).
-  **Plastic gears:** never drive it into an end stop (a buzzing servo is stalled); calibrate in small steps.
+### MG90S facts we rely on
+- 4.8–6 V, 1.8 kg·cm at 4.8 V, 0.1 s/60°, 13.4 g, ~180° travel (±90°).
+  Never drive it into an end stop (a buzzing servo is stalled); calibrate in small steps.
 - Control: 50 Hz PWM (20 ms period). Pulse width ≈ **0.5–2.5 ms** sets an **absolute angle**
   → ≈ **11.1 µs per degree**. Deadband ≈ 5 µs.
 - It's an analog servo with its own internal position loop (potentiometer + P-controller).
@@ -256,7 +256,7 @@ Notes:
   command angles, the servo does the motor control.
 - Real limits differ per servo and per bracket → **calibrate** min/max pulse for each axis
   and **clamp** every command to them (protects the gears and the bracket).
-- MG90S datasheet (same signal): https://w3.braude.ac.il/wp-content/uploads/2021/03/MG90.pdf
+- Datasheet: https://w3.braude.ac.il/wp-content/uploads/2021/03/MG90.pdf
 
 ### Why the capacitor (be able to explain it)
 When a servo starts moving it draws a current spike (~1 A for short moments). The
@@ -503,7 +503,7 @@ Consequences: timing lines are written one frame late; acceptable.
 
 Decisions already made (record them as D-001… in the first session):
 YuNet only (Haar is fallback); USB UVC camera instead of Camera Module 3 (flexible cable;
-standard driver); MG90S metal gears (vs SG90 plastic; later replaced by SG90, D-030); separate servo supply + 470 µF;
+standard driver); MG90S metal gears (vs SG90 plastic); separate servo supply + 470 µF;
 hardware PWM through sysfs (no custom driver); 3 threads with newest-frame-only handoff;
 PID on new offsets only + 50 Hz interpolation; P-first tuning; ±10% dead zone; 8-position
 snake search with ~0.2 s settle; keep-current-target-else-largest; syslog + rsyslog +

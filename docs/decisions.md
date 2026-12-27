@@ -28,7 +28,7 @@ Options: (a) SG90 (plastic gears)  (b) MG90S (metal gears)
 Decision: (b)
 Why: Metal gears survive constant movement and a stall at the limits better. Same size, pulse format and bracket fit as the SG90, with slightly more torque.
 Consequences: A slightly higher current draw (part of the reason for D-004).
-**Superseded by D-030** (2026-12-27): the MG90S didn't fit the bracket; SG90 is used.
+(D-030 replaced this for a few hours on 2026-12-27 and was reverted: D-003 stands.)
 
 ## D-004: Separate 5 V 3 A servo supply with a 470 µF bulk capacitor
 Date: 2026-12-21 · Stage: PDR
@@ -249,8 +249,9 @@ Options and decisions:
 Why: As above. Plus: `duty_cycle` is opened once and rewritten with `pwrite()` (no open/close per tick, CLAUDE.md §8). The µs → ns conversion happens only here (D-027). An already exported channel is reused (no EBUSY after a crash). The duty cycle is set to 0 before the period, because the kernel rejects duty > period.
 Consequences: After the program ends the servos are unpowered and the tilt axis may sag. The tests can't check that `export` creates `pwmN/` (only the kernel does that); that is checked on the Pi. RP1's PWM clock is 50 MHz (`assigned-clock-rates` in rp1.dtsi), so pulse widths are rounded to 20 ns steps, far below the servo's ~5 µs deadband.
 
-## D-030: SG90 servos instead of MG90S (supersedes D-003)
+## D-030: SG90 servos instead of MG90S (REVERTED, D-003 stands)
 Date: 2026-12-27 · Stage: 2
+**Reverted the same day:** the MG90S does fit the bracket after all. Both MG90S servos were wired and tested (centre hold, 1000 µs = clockwise). The text below is kept as history.
 Context: During assembly the MG90S servos didn't fit the pan/tilt bracket. The SG90 (plastic gears) fits; spares are available.
 Options: (a) SG90 in the current bracket  (b) a different bracket for the MG90S (order and wait)
 Decision: (a)
