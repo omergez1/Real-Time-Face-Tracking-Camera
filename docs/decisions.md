@@ -276,3 +276,12 @@ Decision: (a), with these values:
 - Tilt: pulse_at_plus90 = 200 µs, pulse_at_minus90 = 2200 µs (0° = 1200 µs), limits −30° (down) … +45° (up) (1533 … 700 µs).
 Why: The exact scale barely matters: tracking corrects using the face's position in the image (the loop closes on pixels), and search positions are far apart compared with the 60° field of view. What protects the hardware is the limits, and those were measured. Pan ±85° keeps the gears off the end stops. Tilt uses a useful subset: above +45° there's only ceiling, below −30° only the table. Tilt's 200 µs is never sent; it's where the line reaches +90°, and the angle clamp keeps every command inside the limits.
 Consequences: Angles may be off by a few degrees from true degrees; acceptable for the reasons above. If a horn is refitted, the 0° point must be measured again. The values must be changeable without recompiling (customer wish): where they are stored is decided separately.
+
+## D-033: Calibration in a config file, /etc/facetracker.conf, with strict error handling
+Date: 2026-12-27 · Stage: 2
+Context: The customer must be able to change the servo calibration (D-032) without recompiling or rebuilding the image.
+Options (where): (a) a text file `/etc/facetracker.conf`, `key = value` lines, `#` comments, our own small parser  (b) command-line options in the init script  (c) Buildroot package options (rebuild needed)  (d) JSON + a library
+Options (bad file): (a) strict: a broken line, unknown key or unsafe value stops the program (Fault)  (b) lenient: skip bad lines and carry on
+Decision: file (a), strict (a). File missing → built-in defaults (= D-032) plus a LOG_WARNING.
+Why: `/etc/<name>.conf` is how Linux services are usually configured; editing one text file and restarting is easy for a customer, and the parser is small and unit-tested on the PC. Later settings (PID gain, dead zone…) fit in the same file. Strict, because a typo in a limit could drive a servo into the bracket: it's better not to start than to move somewhere dangerous.
+Consequences: The file lives in the rootfs overlay (`br2-external/board/rootfs-overlay/etc/facetracker.conf`), so every image ships with our values. Values are checked at startup (for example: min < max, and the pulses at the angle limits stay within 500…2500 µs).
