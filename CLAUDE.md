@@ -162,7 +162,9 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
    One servo was briefly powered with reversed polarity: replaced, marked "suspect".
    Calibration is configurable in `/etc/facetracker.conf` (D-033, strict errors); `servo_test`
    has an angle mode (`a <deg>`). Next: Stage 2 integration test on the Pi, PR.
-2. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+2. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+   BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
+3. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)
