@@ -271,7 +271,7 @@ Date: 2026-12-27 · Stage: 2
 Context: The program commands angles; `pulseForAngle()` needs, per axis, the pulses at −90° and +90° (the two ends of a straight line, D-027) and the allowed angle range. Measured with `servo_test` on the assembled bracket.
 Measurements: Pan: centred at 1500 µs, 500…2500 µs moves freely (no contact, cable OK). Tilt: level at 1200 µs (the horn sits a tooth or two off), 500 µs ≈ looking almost straight up, 1850 µs = lowest possible (1800 taken as the safe end).
 Options (scale): (a) the datasheet scale, ~11.1 µs/° (1000 µs per 90°), from the measured 0° point  (b) measure the pulse at ±45° on each axis with a protractor/level app
-Decision: (a), with these values:
+Decision: (a), with these values (stored as 0°/+45° pulses since D-034: pan 1500/1000 µs, tilt 1200/700 µs):
 - Pan: pulse_at_plus90 = 500 µs, pulse_at_minus90 = 2500 µs, limits −85° … +85° (2444 … 556 µs).
 - Tilt: pulse_at_plus90 = 200 µs, pulse_at_minus90 = 2200 µs (0° = 1200 µs), limits −30° (down) … +45° (up) (1533 … 700 µs).
 Why: The exact scale barely matters: tracking corrects using the face's position in the image (the loop closes on pixels), and search positions are far apart compared with the 60° field of view. What protects the hardware is the limits, and those were measured. Pan ±85° keeps the gears off the end stops. Tilt uses a useful subset: above +45° there's only ceiling, below −30° only the table. Tilt's 200 µs is never sent; it's where the line reaches +90°, and the angle clamp keeps every command inside the limits.
@@ -285,3 +285,11 @@ Options (bad file): (a) strict: a broken line, unknown key or unsafe value stops
 Decision: file (a), strict (a). File missing → built-in defaults (= D-032) plus a LOG_WARNING.
 Why: `/etc/<name>.conf` is how Linux services are usually configured; editing one text file and restarting is easy for a customer, and the parser is small and unit-tested on the PC. Later settings (PID gain, dead zone…) fit in the same file. Strict, because a typo in a limit could drive a servo into the bracket: it's better not to start than to move somewhere dangerous.
 Consequences: The file lives in the rootfs overlay (`br2-external/board/rootfs-overlay/etc/facetracker.conf`), so every image ships with our values. Values are checked at startup (for example: min < max, and the pulses at the angle limits stay within 500…2500 µs).
+
+## D-034: Calibrate with the pulses at 0° and +45° instead of the ±90° line ends (changes D-027)
+Date: 2026-12-27 · Stage: 2
+Context: D-027 described each axis by the pulses at −90° and +90°. Because the tilt horn sits a tooth or two off (level = 1200 µs), the tilt line reaches +90° at 200 µs: a number outside the servo's 500…2500 µs range that appeared in the config file and confused a reader (Omer, and a customer would be too), even though it is never sent.
+Options: (a) keep the ±90° ends and explain them in a comment  (b) the pulses at 0° (straight ahead / level) and at +45° (right / up)  (c) the pulse at 0° plus a signed µs-per-degree
+Decision: (b)
+Why: Every number in the config file is a real, reachable pulse that can be measured with `servo_test` by looking at the camera. Same straight-line model and the same pulses as before (pan 2444…556 µs, tilt 1533…700 µs, tilt level 1200 µs), so the behaviour doesn't change. (c) is shorter but its minus sign for the direction is easy to get wrong.
+Consequences: `ServoCalibration` has `pulse_at_zero_us` and `pulse_at_plus45_us`; `pulseForAngle` = zero + angle × (plus45 − zero) / 45. Config keys renamed (`*.pulse_at_zero_us`, `*.pulse_at_plus45_us`). The two pulses must differ (otherwise the line is flat).

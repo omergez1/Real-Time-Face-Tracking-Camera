@@ -47,7 +47,7 @@ TEST(Config, DefaultsAreSafeAndMatchCalibration)
 TEST(Config, EmptyTextGivesDefaults)
 {
     const Config config = parse("");
-    EXPECT_EQ(config.tilt.pulse_at_minus90_us, defaultConfig().tilt.pulse_at_minus90_us);
+    EXPECT_EQ(config.tilt.pulse_at_zero_us, defaultConfig().tilt.pulse_at_zero_us);
     EXPECT_DOUBLE_EQ(config.pan.max_angle_deg, defaultConfig().pan.max_angle_deg);
 }
 
@@ -58,10 +58,10 @@ TEST(Config, ReadsValuesIgnoringCommentsAndSpaces)
         "\n"
         "   pan.max_angle_deg   =   60   # trailing comment\n"
         "tilt.min_angle_deg=-20\n"
-        "tilt.pulse_at_plus90_us = 250\r\n");  // a Windows line end
+        "tilt.pulse_at_plus45_us = 750\r\n");  // a Windows line end
     EXPECT_DOUBLE_EQ(config.pan.max_angle_deg, 60.0);
     EXPECT_DOUBLE_EQ(config.tilt.min_angle_deg, -20.0);
-    EXPECT_EQ(config.tilt.pulse_at_plus90_us, 250);
+    EXPECT_EQ(config.tilt.pulse_at_plus45_us, 750);
 }
 
 TEST(Config, MissingKeyKeepsDefault)
@@ -69,7 +69,7 @@ TEST(Config, MissingKeyKeepsDefault)
     const Config config = parse("tilt.max_angle_deg = 40\n");
     EXPECT_DOUBLE_EQ(config.tilt.max_angle_deg, 40.0);
     EXPECT_DOUBLE_EQ(config.tilt.min_angle_deg, -30.0);    // untouched default
-    EXPECT_EQ(config.pan.pulse_at_minus90_us, 2500);       // untouched default
+    EXPECT_EQ(config.pan.pulse_at_zero_us, 1500);          // untouched default
 }
 
 TEST(Config, UnknownKeyIsAnErrorWithLineNumber)
@@ -86,9 +86,9 @@ TEST(Config, LineWithoutEqualsIsAnError)
 TEST(Config, BadNumbersAreErrors)
 {
     EXPECT_EQ(errorFor("pan.max_angle_deg = abc\n"), "line 1: 'abc' is not a number");
-    EXPECT_EQ(errorFor("pan.pulse_at_plus90_us = 12x\n"), "line 1: '12x' is not a whole number");
-    EXPECT_EQ(errorFor("pan.pulse_at_plus90_us = 1.5\n"), "line 1: '1.5' is not a whole number");
-    EXPECT_EQ(errorFor("pan.pulse_at_plus90_us =\n"), "line 1: '' is not a whole number");
+    EXPECT_EQ(errorFor("pan.pulse_at_plus45_us = 12x\n"), "line 1: '12x' is not a whole number");
+    EXPECT_EQ(errorFor("pan.pulse_at_plus45_us = 1.5\n"), "line 1: '1.5' is not a whole number");
+    EXPECT_EQ(errorFor("pan.pulse_at_plus45_us =\n"), "line 1: '' is not a whole number");
 }
 
 TEST(Config, DuplicateKeyIsAnError)
@@ -118,8 +118,8 @@ TEST(Config, AngleOutsideNinetyIsAnError)
 
 TEST(Config, EqualPulsesAreAnError)
 {
-    EXPECT_EQ(errorFor("pan.pulse_at_plus90_us = 2500\n"),
-              "pan: pulse_at_minus90_us and pulse_at_plus90_us must differ");
+    EXPECT_EQ(errorFor("pan.pulse_at_plus45_us = 1500\n"),
+              "pan: pulse_at_zero_us and pulse_at_plus45_us must differ");
 }
 
 TEST(Config, MissingFileGivesDefaults)
@@ -127,7 +127,7 @@ TEST(Config, MissingFileGivesDefaults)
     bool used_defaults = false;
     const Config config = loadConfig("/nonexistent/facetracker.conf", used_defaults);
     EXPECT_TRUE(used_defaults);
-    EXPECT_EQ(config.tilt.pulse_at_minus90_us, 2200);
+    EXPECT_EQ(config.tilt.pulse_at_zero_us, 1200);
 }
 
 TEST(Config, ReadsRealFileAndNamesItInErrors)

@@ -17,11 +17,11 @@ int pulseForAngle(const ServoCalibration& cal, double angle_deg)
 {
     const double angle = clampAngle(cal, angle_deg);
 
-    // Linear map from [-90, +90] deg to [pulse_at_minus90, pulse_at_plus90] us.
-    // fraction is 0.0 at -90 deg, 0.5 at 0 deg and 1.0 at +90 deg.
-    const double fraction = (angle + 90.0) / 180.0;
-    const double span_us = cal.pulse_at_plus90_us - cal.pulse_at_minus90_us;
-    const double pulse_us = cal.pulse_at_minus90_us + fraction * span_us;
+    // Straight line through the two measured points (0 deg, pulse_at_zero) and
+    // (45 deg, pulse_at_plus45): start at the zero pulse and add the pulse change
+    // per degree times the angle. Example, tilt: 1200 + (-30 / 45) * (700 - 1200) = 1533.
+    const double us_per_degree = (cal.pulse_at_plus45_us - cal.pulse_at_zero_us) / 45.0;
+    const double pulse_us = cal.pulse_at_zero_us + angle * us_per_degree;
 
     // Round to the nearest microsecond (the servo's deadband is ~5 us anyway).
     return static_cast<int>(std::lround(pulse_us));

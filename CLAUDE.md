@@ -158,10 +158,10 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
    (`servo_mapping`, D-027) and the sysfs `PwmChannel` class (D-029), 16 GoogleTest tests (D-028),
    C++17; cross-compile checked. `servo_test` works on the Pi: both servos hold 1500 µs, 1000 µs =
    clockwise; +pan = right (D-031). Lesson: shared GND is pin 34 (not 31). Horns fitted; **calibration
-   done (D-032)**: pan 500/2500 µs, ±85°; tilt 0° = 1200 µs, 200/2200 µs, −30°…+45°.
+   done (D-032)**: pan 0°/+45° = 1500/1000 µs, ±85°; tilt 0°/+45° = 1200/700 µs, −30°…+45° (D-034).
    One servo was briefly powered with reversed polarity: replaced, marked "suspect".
-   Next: make the calibration configurable (customer can change it), `servo_test` angle mode,
-   Stage 2 integration test, PR.
+   Calibration is configurable in `/etc/facetracker.conf` (D-033, strict errors); `servo_test`
+   has an angle mode (`a <deg>`). Next: Stage 2 integration test on the Pi, PR.
 2. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 

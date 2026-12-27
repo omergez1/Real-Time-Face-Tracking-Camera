@@ -64,12 +64,12 @@ double parseDouble(const std::string& text)
 // A plain list of ifs: easy to read, and adding a setting later is one more line.
 void applySetting(Config& config, const std::string& key, const std::string& value)
 {
-    if      (key == "pan.pulse_at_minus90_us")  config.pan.pulse_at_minus90_us  = parseInt(value);
-    else if (key == "pan.pulse_at_plus90_us")   config.pan.pulse_at_plus90_us   = parseInt(value);
+    if      (key == "pan.pulse_at_zero_us")     config.pan.pulse_at_zero_us     = parseInt(value);
+    else if (key == "pan.pulse_at_plus45_us")   config.pan.pulse_at_plus45_us   = parseInt(value);
     else if (key == "pan.min_angle_deg")        config.pan.min_angle_deg        = parseDouble(value);
     else if (key == "pan.max_angle_deg")        config.pan.max_angle_deg        = parseDouble(value);
-    else if (key == "tilt.pulse_at_minus90_us") config.tilt.pulse_at_minus90_us = parseInt(value);
-    else if (key == "tilt.pulse_at_plus90_us")  config.tilt.pulse_at_plus90_us  = parseInt(value);
+    else if (key == "tilt.pulse_at_zero_us")    config.tilt.pulse_at_zero_us    = parseInt(value);
+    else if (key == "tilt.pulse_at_plus45_us")  config.tilt.pulse_at_plus45_us  = parseInt(value);
     else if (key == "tilt.min_angle_deg")       config.tilt.min_angle_deg       = parseDouble(value);
     else if (key == "tilt.max_angle_deg")       config.tilt.max_angle_deg       = parseDouble(value);
     else throw std::runtime_error("unknown key '" + key + "'");
@@ -80,14 +80,14 @@ void applySetting(Config& config, const std::string& key, const std::string& val
 Config defaultConfig()
 {
     Config config;
-    // D-032. Pan: centred at 1500 us, limits +-85 deg (2444 ... 556 us).
-    config.pan.pulse_at_minus90_us = 2500;
-    config.pan.pulse_at_plus90_us = 500;
+    // D-032, D-034. Pan: centred at 1500 us, limits +-85 deg (2444 ... 556 us).
+    config.pan.pulse_at_zero_us = 1500;
+    config.pan.pulse_at_plus45_us = 1000;  // smaller pulse = right (D-031)
     config.pan.min_angle_deg = -85.0;
     config.pan.max_angle_deg = 85.0;
-    // D-032. Tilt: level (0 deg) at 1200 us, limits -30 (down) ... +45 (up) = 1533 ... 700 us.
-    config.tilt.pulse_at_minus90_us = 2200;
-    config.tilt.pulse_at_plus90_us = 200;
+    // D-032, D-034. Tilt: level (0 deg) at 1200 us, limits -30 (down) ... +45 (up) = 1533 ... 700 us.
+    config.tilt.pulse_at_zero_us = 1200;
+    config.tilt.pulse_at_plus45_us = 700;  // smaller pulse = up (D-031)
     config.tilt.min_angle_deg = -30.0;
     config.tilt.max_angle_deg = 45.0;
     return config;
@@ -95,8 +95,8 @@ Config defaultConfig()
 
 void validateServo(const ServoCalibration& cal, const std::string& axis)
 {
-    if (cal.pulse_at_minus90_us == cal.pulse_at_plus90_us) {
-        throw std::runtime_error(axis + ": pulse_at_minus90_us and pulse_at_plus90_us must differ");
+    if (cal.pulse_at_zero_us == cal.pulse_at_plus45_us) {
+        throw std::runtime_error(axis + ": pulse_at_zero_us and pulse_at_plus45_us must differ");
     }
     if (cal.min_angle_deg < -90.0 || cal.max_angle_deg > 90.0) {
         throw std::runtime_error(axis + ": angle limits must be within -90 ... 90");
