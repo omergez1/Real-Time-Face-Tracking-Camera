@@ -256,3 +256,11 @@ Options: (a) SG90 in the current bracket  (b) a different bracket for the MG90S 
 Decision: (a)
 Why: Same wiring (brown = GND, red = +5 V, orange = signal), same 50 Hz signal and a similar pulse range, so no code or wiring changes. It keeps the schedule (C-03). The camera is light enough for the SG90's torque.
 Consequences: Plastic gears strip more easily when driven against an end stop. Calibration therefore creeps towards each limit in small steps and stops before the servo buzzes, and every command is clamped to the calibrated limits (D-027). A bit less current than the MG90S, so D-004 stays as it is.
+
+## D-031: Angle signs: +pan = turn right, +tilt = look up
+Date: 2026-12-27 · Stage: 2
+Context: D-027 gives signed angles but not which way is positive. The first servo test showed that on our pan servo a smaller pulse (1000 µs) turns it clockwise seen from above.
+Options: (a) +pan = turn right (seen from behind the camera), +tilt = up  (b) + = the servo's natural direction (larger pulse = +)
+Decision: (a)
+Why: Image x grows to the right, so a face right of centre (positive dx) needs a positive pan correction: the pan PID needs no hidden minus sign. "Up" is the natural meaning of +tilt for a person.
+Consequences: Our pan servo is "reversed": it is calibrated with pulse_at_plus90_us < pulse_at_minus90_us (handled by D-027, covered by the ReversedServoSwapsThePulses test). Image y grows downward, so the tilt PID needs one sign flip (Stage 4). The tilt direction is still to be checked on the servo.
