@@ -312,3 +312,11 @@ Options and decisions:
 - Timestamps: (a) read the buffer flags and report the clock (`V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC`, start/end of frame)  (b) assume → **(a)**, as CLAUDE.md §13 asks. If it's not monotonic, we'd stamp frames ourselves with `clock_gettime(CLOCK_MONOTONIC)` on arrival.
 Why: as above.
 Consequences: A `Frame` points into a driver buffer and is valid only until the next `grabNewest()`; the capture thread must copy it before handing it to Vision. The driver may change the format silently, so the class checks and refuses anything but exactly what was asked (640×480 YUYV). V4L2 can't be unit-tested on the PC; it's tested on the Pi with `capture_test`.
+
+## D-037: Keep the camera's 50 Hz anti-flicker; accept 25 fps in YUYV for now
+Date: 2026-12-27 · Stage: 3
+Context: `capture_test` measured 25.0 fps in YUYV although the driver accepted 30 fps. Camera setting: `power_line_frequency = 1 (50 Hz)`. Test with `v4l2-ctl --stream-mmap` in the same light: YUYV 640×480 = 25 fps, MJPEG 640×480 = 30 fps. So the sensor and anti-flicker can do 30; the camera's firmware delivers YUYV at 640×480 at most at 25 fps.
+Options: (a) keep anti-flicker on (50 Hz, Israel's mains)  (b) turn it off or set 60 Hz
+Decision: (a)
+Why: Without it, indoor lights (flickering at 100 Hz) can put dark bands across the image and the face, which hurts detection more than a few extra frames per second would help. And it isn't what limits YUYV anyway.
+Consequences: YUYV stays at 25 fps (40 ms between frames). FR-10 asks for ≥ 10 processed frames/s, and YuNet will probably be slower than 25 fps anyway, so this is enough for now. If the latency in Stage 4 (FR-11) needs it, measure MJPEG at 30 fps (smaller transfer, but a JPEG decode per frame) against YUYV before switching (D-035 fallback).

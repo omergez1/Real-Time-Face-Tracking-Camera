@@ -98,7 +98,7 @@ Consequences:
 **Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) DONE ✅, Stage 3 (Vision) next
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) in progress (branch `stage3/vision`)
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -125,7 +125,6 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
     `timing.csv` is exactly `1,2,3\n` (checked with `od -c`); `tracker.log` has µs timestamps;
     nothing leaks into `/var/log/messages`. `logrotate -d` OK after the `su root root` fix.
   - `KernelPageSize: 4 kB` (`getconf` isn't in the image; use `/proc/self/smaps`).
-- **No application code yet.**
 
 ### Camera (checked with `v4l2-ctl --list-formats-ext`)
 "HD 2MP WEBCAM", USB ID `1d6c:0103`, UVC 1.00, USB 2.0. At **640×480: MJPG, H264 and YUYV,
@@ -168,10 +167,18 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      was briefly powered with reversed polarity: replaced, marked "suspect". A faint hum while holding is normal.
    - Known gap: `servo_test` doesn't catch SIGHUP (SSH drop) → PWM stays enabled. The real program's
      signal handling (Stage 4/6) must cover SIGHUP too, or the service has no terminal anyway.
-   - **Next: Stage 3 (vision):** V4L2 capture (raw V4L2, D-022), YUYV vs MJPEG decision, YuNet.
-2. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+2. **Stage 3 (vision), branch `stage3/vision`, in progress:**
+   - Done: YUYV chosen (D-035). `V4L2Capture` class (raw V4L2, 4 mmap buffers, newest frame only, poll() with
+     timeout, D-036) and `capture_test` (Pi only: it needs OpenCV, which is only in Buildroot's staging).
+   - Measured on the Pi (2026-12-27): 300/300 frames, 0 lost, 0 corrupted; **timestamps are CLOCK_MONOTONIC,
+     start of frame** (use the kernel timestamp for FR-11); frame age 24 ms (USB transfer of 614400 bytes);
+     **25 fps in YUYV** (MJPEG gives 30; anti-flicker 50 Hz kept, D-037); the camera needs **~2 s after
+     STREAMON** before the first frame (Init needs a longer first timeout, e.g. 3 s). frame.jpg looks right.
+   - Planned: a separate session for a deep walkthrough of the capture code (only explaining, no changes).
+   - Next: YuNet face detection + `detect_test` (detection time per frame, faces at 0.5/1/2 m, NFR-01).
+3. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
-3. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+4. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)
