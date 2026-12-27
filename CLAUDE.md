@@ -157,7 +157,11 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 1. **Stage 2 (servos), branch `stage2/servos`:** done on the PC: angle ↔ pulse mapping
    (`servo_mapping`, D-027) and the sysfs `PwmChannel` class (D-029), 16 GoogleTest tests (D-028),
    C++17; cross-compile checked. `servo_test` works on the Pi: both servos hold 1500 µs, 1000 µs =
-   clockwise; +pan = right (D-031). Lesson: shared GND is pin 34 (not 31). Next: tilt direction, fit the horns at 1500 µs, calibrate each axis (record limits), Stage 2 integration test, PR.
+   clockwise; +pan = right (D-031). Lesson: shared GND is pin 34 (not 31). Horns fitted; **calibration
+   done (D-032)**: pan 500/2500 µs, ±85°; tilt 0° = 1200 µs, 200/2200 µs, −30°…+45°.
+   One servo was briefly powered with reversed polarity: replaced, marked "suspect".
+   Next: make the calibration configurable (customer can change it), `servo_test` angle mode,
+   Stage 2 integration test, PR.
 2. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
