@@ -98,7 +98,7 @@ Consequences:
 **Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) in progress
+### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) DONE ✅, Stage 3 (Vision) next
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -154,14 +154,21 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 - Rebuild + reflash only at milestones (new packages, kernel, `config.txt`, app package).
 
 ### Next steps
-1. **Stage 2 (servos), branch `stage2/servos`:** done on the PC: angle ↔ pulse mapping
-   (`servo_mapping`, D-027) and the sysfs `PwmChannel` class (D-029), 16 GoogleTest tests (D-028),
-   C++17; cross-compile checked. `servo_test` works on the Pi: both servos hold 1500 µs, 1000 µs =
-   clockwise; +pan = right (D-031). Lesson: shared GND is pin 34 (not 31). Horns fitted; **calibration
-   done (D-032)**: pan 0°/+45° = 1500/1000 µs, ±85°; tilt 0°/+45° = 1200/700 µs, −30°…+45° (D-034).
-   One servo was briefly powered with reversed polarity: replaced, marked "suspect".
-   Calibration is configurable in `/etc/facetracker.conf` (D-033, strict errors); `servo_test`
-   has an angle mode (`a <deg>`). Next: Stage 2 integration test on the Pi, PR.
+1. **Stage 2 (servos) DONE (2026-12-27), branch `stage2/servos`:**
+   - Code (`app/`, C++17): `servo_mapping` (angle ↔ pulse, D-027/D-034), `PwmChannel` (sysfs PWM, RAII,
+     D-029), `config` (`/etc/facetracker.conf`, strict errors, D-033), `servo_test` tool (pulse mode for
+     calibration, `a <deg>` angle mode through the config). 30 GoogleTest tests on the PC (D-028).
+   - Cross-compile: `cmake -S app -B app/build-pi -DCMAKE_TOOLCHAIN_FILE=rpi-buildroot-2026.08/output/host/share/buildroot/toolchainfile.cmake -DBUILD_TESTING=OFF`,
+     then `scp app/build-pi/servo_test root@<pi-ip>:/root/`.
+   - Hardware: MG90S servos (D-030 reverted), +pan = right, +tilt = up, smaller pulse = + on both (D-031).
+     Calibration (D-032/D-034): pan 0°/+45° = 1500/1000 µs, ±85°; tilt 0°/+45° = 1200/700 µs, −30°…+45°.
+   - Integration test passed: both axes move to commanded angles, clamps hold, a broken config stops the
+     tool before anything moves.
+   - Lessons: shared GND is pin 34 (not 31; a missing ground makes the servo twitch by itself). One servo
+     was briefly powered with reversed polarity: replaced, marked "suspect". A faint hum while holding is normal.
+   - Known gap: `servo_test` doesn't catch SIGHUP (SSH drop) → PWM stays enabled. The real program's
+     signal handling (Stage 4/6) must cover SIGHUP too, or the service has no terminal anyway.
+   - **Next: Stage 3 (vision):** V4L2 capture (raw V4L2, D-022), YUYV vs MJPEG decision, YuNet.
 2. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
 3. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
