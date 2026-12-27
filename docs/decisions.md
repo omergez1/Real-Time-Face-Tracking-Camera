@@ -28,6 +28,7 @@ Options: (a) SG90 (plastic gears)  (b) MG90S (metal gears)
 Decision: (b)
 Why: Metal gears survive constant movement and a stall at the limits better. Same size, pulse format and bracket fit as the SG90, with slightly more torque.
 Consequences: A slightly higher current draw (part of the reason for D-004).
+**Superseded by D-030** (2026-12-27): the MG90S didn't fit the bracket; SG90 is used.
 
 ## D-004: Separate 5 V 3 A servo supply with a 470 µF bulk capacitor
 Date: 2026-12-21 · Stage: PDR
@@ -247,3 +248,11 @@ Options and decisions:
 - Testability: (a) the sysfs root folder is a constructor parameter (default `/sys/class/pwm`)  (b) fixed path → **(a)**: unit tests run against a fake sysfs tree in a temporary folder.
 Why: As above. Plus: `duty_cycle` is opened once and rewritten with `pwrite()` (no open/close per tick, CLAUDE.md §8). The µs → ns conversion happens only here (D-027). An already exported channel is reused (no EBUSY after a crash). The duty cycle is set to 0 before the period, because the kernel rejects duty > period.
 Consequences: After the program ends the servos are unpowered and the tilt axis may sag. The tests can't check that `export` creates `pwmN/` (only the kernel does that); that is checked on the Pi. RP1's PWM clock is 50 MHz (`assigned-clock-rates` in rp1.dtsi), so pulse widths are rounded to 20 ns steps, far below the servo's ~5 µs deadband.
+
+## D-030: SG90 servos instead of MG90S (supersedes D-003)
+Date: 2026-12-27 · Stage: 2
+Context: During assembly the MG90S servos didn't fit the pan/tilt bracket. The SG90 (plastic gears) fits; spares are available.
+Options: (a) SG90 in the current bracket  (b) a different bracket for the MG90S (order and wait)
+Decision: (a)
+Why: Same wiring (brown = GND, red = +5 V, orange = signal), same 50 Hz signal and a similar pulse range, so no code or wiring changes. It keeps the schedule (C-03). The camera is light enough for the SG90's torque.
+Consequences: Plastic gears strip more easily when driven against an end stop. Calibration therefore creeps towards each limit in small steps and stops before the servo buzzes, and every command is clamped to the calibrated limits (D-027). A bit less current than the MG90S, so D-004 stays as it is.
