@@ -18,6 +18,10 @@ target_include_directories(servo_mapping PUBLIC src)
 add_library(pwm_channel STATIC src/pwm_channel.cpp)
 target_include_directories(pwm_channel PUBLIC src)
 
+# Stage 2 tool: move one servo by typing pulse widths (calibration). Runs on the Pi.
+add_executable(servo_test src/servo_test.cpp)
+target_link_libraries(servo_test PRIVATE pwm_channel)
+
 # include(CTest) adds the BUILD_TESTING option (ON by default).
 # Buildroot passes -DBUILD_TESTING=OFF, so the Pi build skips the tests.
 include(CTest)
