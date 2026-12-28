@@ -26,6 +26,10 @@ target_link_libraries(config PUBLIC servo_mapping)
 add_executable(servo_test src/servo_test.cpp)
 target_link_libraries(servo_test PRIVATE pwm_channel config)
 
+# Which face to follow (FR-05, D-041). Plain Face structs only, tested on the PC.
+add_library(target_selector STATIC src/target_selector.cpp)
+target_include_directories(target_selector PUBLIC src)
+
 # Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
 # but it needs a real camera, so it is tested on the Pi with capture_test.
 add_library(v4l2_capture STATIC src/v4l2_capture.cpp)
