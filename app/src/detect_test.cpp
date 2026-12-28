@@ -8,6 +8,8 @@
 // For each frame: grab (newest only) -> YUYV to BGR -> YuNet. Prints a line about once a
 // second, then the timing (average, p99, max) and the processed frame rate (FR-10: >= 10).
 // Saves the last frame that had a face, with the boxes drawn, as detected.jpg.
+// Also saves every 25th frame (about one per second), with or without faces, as
+// frames/frame_NNN.jpg, so you can see what YuNet saw (including the misses).
 
 #include "face_detector.hpp"
 #include "v4l2_capture.hpp"
@@ -23,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -34,6 +37,7 @@ constexpr int kHeight = 480;
 constexpr int kFps = 30;
 constexpr int kFirstFrameTimeoutMs = 3000;  // the camera needs ~2 s after STREAMON (Stage 3 test)
 constexpr int kFrameTimeoutMs = 1000;
+constexpr int kSaveEveryNthFrame = 25;  // about once a second at 25 fps
 
 double monotonicNowMs()
 {
@@ -80,6 +84,23 @@ void drawFaces(cv::Mat& image, const std::vector<Face>& faces)
     }
 }
 
+// Saves a copy of the frame with the boxes and a status line ("frame 75: 1 face, 42 ms").
+// Works on a copy, so the frame itself stays untouched.
+void saveAnnotated(const cv::Mat& bgr, const std::vector<Face>& faces, int frame_number,
+                   double detect_ms)
+{
+    cv::Mat image = bgr.clone();
+    drawFaces(image, faces);
+    char status[64];
+    std::snprintf(status, sizeof(status), "frame %d: %zu face(s), detect %.1f ms", frame_number,
+                  faces.size(), detect_ms);
+    cv::putText(image, status, cv::Point(10, 20), cv::FONT_HERSHEY_SIMPLEX, 0.6,
+                cv::Scalar(0, 0, 255), 2);  // red, so it shows on light and dark backgrounds
+    char path[64];
+    std::snprintf(path, sizeof(path), "frames/frame_%03d.jpg", frame_number);
+    cv::imwrite(path, image);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[])
@@ -91,6 +112,7 @@ int main(int argc, char* argv[])
 
     try {
         FaceDetector detector(model, input_width, input_height);
+        std::filesystem::create_directories("frames");  // like mkdir -p
         V4L2Capture camera("/dev/video0", kWidth, kHeight, V4L2_PIX_FMT_YUYV, kFps);
         std::cout << "YuNet input " << input_width << "x" << input_height << ", camera " << kWidth
                   << "x" << kHeight << " YUYV at " << camera.fps() << " fps\n";
@@ -137,7 +159,9 @@ int main(int argc, char* argv[])
                 bgr.copyTo(last_with_face);  // keep a copy: bgr is overwritten next frame
                 last_faces = faces;
             }
-            if (n % 25 == 0) {  // about once a second
+            if (n % kSaveEveryNthFrame == 0) {
+                // Saved after the timing, so writing the JPEG (~10 ms) isn't counted as detect time.
+                saveAnnotated(bgr, faces, n, t_detected - t_converted);
                 const Face* largest = largestFace(faces);
                 std::printf("frame %3d: %zu face(s)", n, faces.size());
                 if (largest != nullptr) {
@@ -158,7 +182,9 @@ int main(int argc, char* argv[])
         std::printf("processed rate:   %.1f frames/s (FR-10: >= 10)\n",
                     (frames_wanted - 1) / seconds);
         std::cout << "frames skipped while busy: " << camera.discardedCount()
-                  << " (newer frames arrived during detection)\n";
+                  << " (newer frames arrived during detection)\n"
+                  << "saved every " << kSaveEveryNthFrame << "th frame in frames/ (saving takes a few ms, "
+                  << "so the processed rate is slightly lower than without it)\n";
 
         if (!last_with_face.empty()) {
             drawFaces(last_with_face, last_faces);
