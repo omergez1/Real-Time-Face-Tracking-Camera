@@ -3,7 +3,7 @@
 // Usage:  detect_test [input_width] [frames] [threshold] [model]
 //   input_width: the size YuNet works at, 640 (-> 640x480) or 320 (-> 320x240). Default 640.
 //   frames:      how many frames to process. Default 250 (~10 s at 25 fps).
-//   threshold:   lowest score that counts as a face, 0 ... 1. Default 0.9 (D-038).
+//   threshold:   lowest score that counts as a face, 0 ... 1. Default 0.8 (D-039).
 //                Run with a low value (e.g. 0.5) to see the scores of every candidate.
 //   model:       default ./face_detection_yunet_2023mar.onnx
 //
@@ -109,7 +109,7 @@ int main(int argc, char* argv[])
 {
     const int input_width = (argc > 1) ? std::stoi(argv[1]) : 640;
     const int frames_wanted = (argc > 2) ? std::stoi(argv[2]) : 250;
-    const float threshold = (argc > 3) ? std::stof(argv[3]) : 0.9f;
+    const float threshold = (argc > 3) ? std::stof(argv[3]) : 0.8f;  // D-039
     const std::string model = (argc > 4) ? argv[4] : "face_detection_yunet_2023mar.onnx";
     const int input_height = input_width * kHeight / kWidth;  // keep 4:3
 

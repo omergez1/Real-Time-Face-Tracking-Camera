@@ -15,7 +15,7 @@ public:
     // (e.g. 640x480 or 320x240); frames of another size are scaled to it first.
     // Throws (cv::Exception, a std::exception) if the model can't be loaded.
     FaceDetector(const std::string& model_path, int input_width, int input_height,
-                 float score_threshold = 0.9f);
+                 float score_threshold = 0.8f);  // D-039
 
     // bgr: a full camera frame (8-bit BGR, e.g. 640x480).
     // Returns every face scoring at least the threshold, in that frame's pixel coordinates.

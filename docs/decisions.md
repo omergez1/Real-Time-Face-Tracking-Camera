@@ -331,3 +331,11 @@ Options and decisions:
 - Input size: (a) 640×480  (b) 320×240 (4× fewer pixels, faster, but faces at 2 m only ~25 px)  (c) a parameter of `detect_test`, measure both → **(c)**; the final choice is recorded after the measurement.
 Why: as above.
 Consequences: `FaceDetector` is built for the Pi only (it needs OpenCV). Non-maximum suppression 0.3 and top-k 5000 are OpenCV's defaults. On the Pi the model sits in `/root` for now; the Buildroot package will install it (Stage 6).
+
+## D-039: Face score threshold 0.8 instead of 0.9 (changes D-038)
+Date: 2026-12-28 · Stage: 3
+Context: With 0.9, clear faces were missed: a tilted head, a face seen from below, a face in front of a bright ceiling. Test with the camera at face height, 640×480, threshold 0.5 (so every candidate is shown): real faces scored 0.89–0.94 (a tilted head 0.89); no box at all on anything that isn't a face (curtains, picture, door handle, chair). The threshold doesn't change the scores, it only decides which are kept: real faces score around 0.9, so a 0.9 threshold cut right through them.
+Options: (a) keep 0.9  (b) 0.8  (c) 0.5
+Decision: (b)
+Why: Leaves a margin below the typical real-face scores, so slightly harder faces (tilted, from the side) are still found, while non-faces scored far lower (< 0.5). 0.5 would leave no margin against false faces in other rooms (posters, photos, patterns).
+Consequences: Default in `FaceDetector` and `detect_test` is 0.8. Only one room tested so far: the threshold should become a setting in `/etc/facetracker.conf` (D-033) so it can be tuned on site; watch for false faces in later tests.
