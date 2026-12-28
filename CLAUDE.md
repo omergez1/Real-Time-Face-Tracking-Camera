@@ -175,7 +175,18 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      **25 fps in YUYV** (MJPEG gives 30; anti-flicker 50 Hz kept, D-037); the camera needs **~2 s after
      STREAMON** before the first frame (Init needs a longer first timeout, e.g. 3 s). frame.jpg looks right.
    - Planned: a separate session for a deep walkthrough of the capture code (only explaining, no changes).
-   - Next: YuNet face detection + `detect_test` (detection time per frame, faces at 0.5/1/2 m, NFR-01).
+   - YuNet (2026-12-28): `FaceDetector` (plain `Face` struct, D-038), model in `app/models/` (in git),
+     `detect_test [input_width] [frames] [threshold]` saves every 25th frame with boxes in `frames/`.
+     Threshold **0.8** (D-039: real faces score 0.89–0.94, no false faces even at 0.5). 640×480: 42 ms/frame;
+     **320×240: 9.0 ms/frame, all 25 fps processed**, face found at ~1.5–2 m. Both are config settings
+     (`detector.input_width` = 320, `detector.score_threshold` = 0.8, D-040), 34 unit tests.
+     Misses seen: faces from steeply below, tilted heads, a face in front of a bright window (backlight).
+   - Note: the Pi still has the *old* `/etc/facetracker.conf` and `servo_test`. The new config keys would be
+     "unknown" to the old `servo_test`, so always copy the new config **and** rebuilt tools together.
+   - Ideas if real-time problems show up later (lecturer's tips; measure first, then check they help):
+     keep data in cache (320×240 frames fit in L2), limit OpenCV to 2 threads (`cv::setNumThreads`) and pin
+     threads to cores (CPU affinity), so capture/control get their own core.
+   - Next: measured distance test at 320 (0.5/1/2 m, `./detect_test 320 75`), then Stage 3 summary + PR.
 3. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
 4. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`

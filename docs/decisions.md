@@ -339,3 +339,11 @@ Options: (a) keep 0.9  (b) 0.8  (c) 0.5
 Decision: (b)
 Why: Leaves a margin below the typical real-face scores, so slightly harder faces (tilted, from the side) are still found, while non-faces scored far lower (< 0.5). 0.5 would leave no margin against false faces in other rooms (posters, photos, patterns).
 Consequences: Default in `FaceDetector` and `detect_test` is 0.8. Only one room tested so far: the threshold should become a setting in `/etc/facetracker.conf` (D-033) so it can be tuned on site; watch for false faces in later tests.
+
+## D-040: Detector input size and threshold are settings in /etc/facetracker.conf; default 320×240
+Date: 2026-12-28 · Stage: 3
+Context: Measured on the Pi (threshold 0.8): YuNet at 640×480 takes 42 ms per frame (~23 frames/s processed, frames skipped); at 320×240 it takes 9.0 ms (p99 9.2 ms), keeps up with all 25 camera frames/s, and still found a face ~62 px wide in the full frame (~1.5–2 m away) with score 0.90. 640 finds smaller, more distant faces. The final choice depends on the whole system (CPU left for the other threads, distance in the real setting).
+Options: (a) fix 320 in the code  (b) fix 640 in the code  (c) settings in the config file (D-033) with a default, final value chosen in the system test
+Decision: (c), keys `detector.input_width` (default **320**) and `detector.score_threshold` (default **0.8**, D-039).
+Why: Changing one line in the config file is enough to switch, without recompiling, both for us in Stage 7 and for a customer on site. 320 as the default: ~5× less CPU, every frame processed, ~34 ms from capture to a detected face (24 ms USB transfer + 9.4 ms).
+Consequences: Strict checks (D-033): input_width 160…640 and a multiple of 4 (height = width × 3/4), threshold in (0, 1]. `detect_test` keeps its own arguments for comparisons; the real program reads the config. The measured distance test (0.5/1/2 m, NFR-01) must confirm 320 at 2 m; otherwise switch the default to 640.

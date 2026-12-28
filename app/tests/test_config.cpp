@@ -122,6 +122,43 @@ TEST(Config, EqualPulsesAreAnError)
               "pan: pulse_at_zero_us and pulse_at_plus45_us must differ");
 }
 
+TEST(Config, DetectorDefaults)
+{
+    const Config config = defaultConfig();
+    EXPECT_EQ(config.detector.input_width, 320);           // D-040
+    EXPECT_FLOAT_EQ(config.detector.score_threshold, 0.8f);  // D-039
+    EXPECT_NO_THROW(validateDetector(config.detector));
+}
+
+TEST(Config, ReadsDetectorSettings)
+{
+    const Config config = parse("detector.input_width = 640\ndetector.score_threshold = 0.85\n");
+    EXPECT_EQ(config.detector.input_width, 640);
+    EXPECT_FLOAT_EQ(config.detector.score_threshold, 0.85f);
+}
+
+TEST(Config, DetectorWidthOutsideRangeIsAnError)
+{
+    EXPECT_EQ(errorFor("detector.input_width = 1000\n"),
+              "detector: input_width (1000) must be between 160 and 640");
+    EXPECT_EQ(errorFor("detector.input_width = 100\n"),
+              "detector: input_width (100) must be between 160 and 640");
+    EXPECT_EQ(errorFor("detector.input_width = 322\n"),
+              "detector: input_width (322) must be a multiple of 4");
+    EXPECT_EQ(errorFor("detector.input_width = 320.5\n"),
+              "line 1: '320.5' is not a whole number");
+}
+
+TEST(Config, DetectorThresholdOutsideRangeIsAnError)
+{
+    EXPECT_EQ(errorFor("detector.score_threshold = 0\n"),
+              "detector: score_threshold (0) must be greater than 0 and at most 1");
+    EXPECT_EQ(errorFor("detector.score_threshold = 1.5\n"),
+              "detector: score_threshold (1.5) must be greater than 0 and at most 1");
+    EXPECT_NE(errorFor("detector.score_threshold = nan\n"), "");
+    EXPECT_EQ(errorFor("detector.score_threshold = 1\n"), "");  // 1 is allowed
+}
+
 TEST(Config, MissingFileGivesDefaults)
 {
     bool used_defaults = false;
