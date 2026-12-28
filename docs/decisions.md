@@ -356,3 +356,12 @@ Options (target missing): (a) stay loyal: report "no target" (→ Lost, wait up 
 Decision: (a) and (a).
 Why: Between two frames (40 ms) a face moves only a little; another person is usually farther away. The limit scales with the face's size, so a near (large) face may move more pixels than a far one. (b) would jump to whoever is left as soon as the target leaves. Staying loyal avoids switching people because of a one-frame detection miss; it matches "keep tracking the same target" (FR-05) and uses the same 2 s as FR-07.
 Consequences: Pure functions on `Face` (`selectTarget`, `findSameTarget`, `largestFace`), 8 unit tests on the PC. The state (current target, Lost timer) belongs to the state machine (Stage 4/5), not to these functions. The 1.5 is a constant to check in the hardware test: fast head movements near the camera may need more.
+
+## D-042: Control math: hard dead zone per axis, Kp 0.04 deg/px, rate limit 2 deg per tick
+Date: 2026-12-28 · Stage: 4
+Context: D-007/D-008/D-009 fix the structure (P-only on new offsets, 50 Hz interpolation, ±10% dead zone). Open: how the dead zone behaves, the starting Kp, and the rate limit per 20 ms tick.
+Options (dead zone): (a) "hard": 0 inside, Kp × the full offset outside  (b) "soft": Kp × only the part beyond the zone edge
+Options (rate limit): 1 deg/tick (50 deg/s), 2 deg/tick (100 deg/s), 4 deg/tick (200 deg/s); the MG90S can do ~12 deg/tick
+Decision: (a), checked per axis (±64 px in x, ±48 px in y at 640×480); Kp **0.04 deg/px**; **2 deg/tick**.
+Why: The goal is a centred face (FR-06); (b) only pushes the face to the zone's edge. The jump at the edge (0 → ~2.5 deg) is smoothed by the rate limit. Per axis, so pan and tilt each decide on their own. Kp 0.04 corrects ~43% of the error per detection (the camera's scale is ~0.094 deg/px); a full correction would overshoot because of the capture → move delay. 2 deg/tick is smooth (less motion blur) and still follows a person walking at 1–2 m.
+Consequences: Signs follow D-031: pan = +Kp·dx, tilt = −Kp·dy (image y grows downward). Pure functions `offsetFromCentre`, `correctionFor`, `stepToward` in `controller.hpp`, 11 unit tests on the PC. All three values are starting points: tuned in the hardware test (Stage 4 step 6), then moved into `/etc/facetracker.conf`.

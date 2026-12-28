@@ -30,6 +30,10 @@ target_link_libraries(servo_test PRIVATE pwm_channel config)
 add_library(target_selector STATIC src/target_selector.cpp)
 target_include_directories(target_selector PUBLIC src)
 
+# Control math: dead zone, P-gain, rate limit (D-042). Plain numbers only, tested on the PC.
+add_library(controller STATIC src/controller.cpp)
+target_include_directories(controller PUBLIC src)
+
 # Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
 # but it needs a real camera, so it is tested on the Pi with capture_test.
 add_library(v4l2_capture STATIC src/v4l2_capture.cpp)
