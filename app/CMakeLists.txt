@@ -33,13 +33,22 @@ target_include_directories(v4l2_capture PUBLIC src)
 
 # OpenCV is only in the Pi build (Buildroot's staging folder), not on the PC.
 # Programs that need it are built only when CMake finds it.
-find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs)
+find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs dnn objdetect)
 if(OpenCV_FOUND)
     # Stage 3 tool: measure fps, lost frames, timestamps; save one frame as JPEG.
     add_executable(capture_test src/capture_test.cpp)
     target_link_libraries(capture_test PRIVATE v4l2_capture ${OpenCV_LIBS})
+
+    # YuNet face detection (D-038). Returns plain Face structs (face.hpp, no OpenCV).
+    add_library(face_detector STATIC src/face_detector.cpp)
+    target_include_directories(face_detector PUBLIC src)
+    target_link_libraries(face_detector PUBLIC ${OpenCV_LIBS})
+
+    # Stage 3 tool: live detection; detection time, processed fps, detected.jpg.
+    add_executable(detect_test src/detect_test.cpp)
+    target_link_libraries(detect_test PRIVATE face_detector v4l2_capture ${OpenCV_LIBS})
 else()
-    message(STATUS "OpenCV not found: skipping capture_test (it is built for the Pi)")
+    message(STATUS "OpenCV not found: skipping the OpenCV programs (they are built for the Pi)")
 endif()
 
 # include(CTest) adds the BUILD_TESTING option (ON by default).

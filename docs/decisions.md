@@ -320,3 +320,14 @@ Options: (a) keep anti-flicker on (50 Hz, Israel's mains)  (b) turn it off or se
 Decision: (a)
 Why: Without it, indoor lights (flickering at 100 Hz) can put dark bands across the image and the face, which hurts detection more than a few extra frames per second would help. And it isn't what limits YUYV anyway.
 Consequences: YUYV stays at 25 fps (40 ms between frames). FR-10 asks for ≥ 10 processed frames/s, and YuNet will probably be slower than 25 fps anyway, so this is enough for now. If the latency in Stage 4 (FR-11) needs it, measure MJPEG at 30 fps (smaller transfer, but a JPEG decode per frame) against YUYV before switching (D-035 fallback).
+
+## D-038: YuNet detector: model in git, plain Face struct, threshold 0.9, input size chosen by measurement
+Date: 2026-12-28 · Stage: 3
+Context: Face detection with OpenCV's `cv::FaceDetectorYN` (YuNet, D-001). Decisions about the model file, the result type, the confidence threshold and the image size YuNet works at.
+Options and decisions:
+- Model file `face_detection_yunet_2023mar.onnx` (opencv_zoo, MIT licence, 232589 bytes, SHA-256 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4): (a) in git under `app/models/`  (b) downloaded during the build → **(a)**: clone + make works without internet (CLAUDE.md §2a), and the file is small.
+- Result type: (a) our own `Face {x, y, width, height, score}` in `face.hpp`, without OpenCV types  (b) pass YuNet's `cv::Mat` table (N rows × 15 columns) on → **(a)**: the modules that use faces (target selection FR-05, the PID offset) can then be unit-tested on the PC, which has no OpenCV; and `face.score` is readable where `at<float>(i, 14)` is not. The 5 landmarks (eyes, nose, mouth) are dropped: nothing in the design uses them.
+- Score threshold: **0.9** (YuNet's usual default): fewer false faces; check real scores in the tests.
+- Input size: (a) 640×480  (b) 320×240 (4× fewer pixels, faster, but faces at 2 m only ~25 px)  (c) a parameter of `detect_test`, measure both → **(c)**; the final choice is recorded after the measurement.
+Why: as above.
+Consequences: `FaceDetector` is built for the Pi only (it needs OpenCV). Non-maximum suppression 0.3 and top-k 5000 are OpenCV's defaults. On the Pi the model sits in `/root` for now; the Buildroot package will install it (Stage 6).

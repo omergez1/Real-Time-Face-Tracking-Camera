@@ -134,7 +134,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Development setup (Pi access)
 - Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
   different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
-  `ip addr show wlan0` (last seen `192.168.68.118`).
+  `ip addr show wlan0` (last seen `192.168.68.111`, 2026-12-28).
 - Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
 - SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
   that changes the Pi is announced first.
