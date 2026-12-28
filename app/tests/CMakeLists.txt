@@ -8,8 +8,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(googletest)
 
 add_executable(unit_tests test_servo_mapping.cpp test_pwm_channel.cpp test_config.cpp
-               test_target_selector.cpp test_controller.cpp)
-target_link_libraries(unit_tests PRIVATE servo_mapping pwm_channel config target_selector controller
+               test_target_selector.cpp test_controller.cpp test_latest_value.cpp)
+target_link_libraries(unit_tests PRIVATE servo_mapping pwm_channel config target_selector controller thread_slots
                       GTest::gtest_main)
 
 # Register every TEST() with ctest, so "ctest" runs and reports them one by one.

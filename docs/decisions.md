@@ -389,3 +389,14 @@ Options: (a) `S90facetracker` init script  (b) monit
 Decision: (a) first; (b) at the end if there is time.
 Why: The init script is simple, fits the existing BusyBox init (`rcS` runs `S??*`), and is what the instructions name first. monit would restart the program after a crash or a Fault exit, but it is another package to configure and explain.
 Consequences: After a Fault exit the program stays stopped until reboot (visible in syslog).
+
+## D-046: Thread hand-off slots: one template, condition variable, priority-inheritance mutex
+Date: 2026-12-28 · Stage: 4
+Context: Capture → Vision passes the newest frame, Vision → Control the newest face offset (D-006, D-007). Control runs with SCHED_FIFO; Vision with normal priority. Open: separate Capture thread or not, how to build the slots, how Vision waits, how Control reads without risking its deadline.
+Options (Capture thread): (a) keep it (D-006), Capture copies each frame into the slot  (b) Vision calls `grabNewest()` itself
+Options (slot code): (a) one template `LatestValue<T>`  (b) two hand-written classes
+Options (Vision waits): (a) condition variable  (b) polling with sleep
+Options (Control reads): (a) plain `std::mutex`  (b) pthread mutex with `PTHREAD_PRIO_INHERIT`  (c) `try_lock`, keep the old target when busy  (d) lock-free atomics
+Decision: (a), (a), (a), (b).
+Why: Capture: buffers go back to the kernel at once, so the newest frame stays fresh even when detection is slow; the copy is needed anyway (the mmap buffer is reused by the camera) and should be ~0.1 ms, small next to detection (9–42 ms); to be measured in step 4, revisit if it isn't small. Template: the same logic written and tested once. Condition variable: Vision sleeps without CPU and wakes at once. Priority inheritance (Omer's choice): it bounds Control's wait to the short critical section even when Vision is preempted while holding the lock; `try_lock` would keep the loop on time but leave the target's freshness unbounded in that case, and FR-11 is about freshness. Real-time means a bounded worst case.
+Consequences: `PiMutex` wraps `pthread_mutex_*` (std::mutex has no protocol setting) in RAII style; `std::condition_variable_any` is used because the plain one only accepts std::mutex. The glibc toolchain supports PTHREAD_PRIO_INHERIT (checked in staging's pthread.h). Priority inheritance only matters once Control runs with SCHED_FIFO; its effect is shown in the stress-ng test. 9 unit tests with real threads (wake-up, timeout, close, 100 000 values without a torn or older read).

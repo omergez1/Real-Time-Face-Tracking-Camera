@@ -34,6 +34,13 @@ target_include_directories(target_selector PUBLIC src)
 add_library(controller STATIC src/controller.cpp)
 target_include_directories(controller PUBLIC src)
 
+# Thread hand-off slots (D-046): header-only (templates), so an INTERFACE library: it only
+# passes on the include folder and the pthread link flag to whoever uses it.
+find_package(Threads REQUIRED)
+add_library(thread_slots INTERFACE)
+target_include_directories(thread_slots INTERFACE src)
+target_link_libraries(thread_slots INTERFACE Threads::Threads)
+
 # Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
 # but it needs a real camera, so it is tested on the Pi with capture_test.
 add_library(v4l2_capture STATIC src/v4l2_capture.cpp)
