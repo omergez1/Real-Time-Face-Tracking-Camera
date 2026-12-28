@@ -98,7 +98,7 @@ Consequences:
 **Last updated: 2026-12-28.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅ (PR pending), Stage 4 (Tracking) next
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) in progress (branch `stage4/tracking`)
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -204,9 +204,22 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      scores 0.88–0.91, even against a bright window → NFR-01 looks met; tape-measured proof in Stage 7.
    - **Next: Stage 4 (tracking):** threads (capture / vision / control), newest-frame hand-off, target selection
      (FR-05, unit-tested on the PC), P-controller on new offsets + 50 Hz interpolation, SCHED_FIFO control loop.
-3. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+3. **Stage 4 (tracking), branch `stage4/tracking` (in progress, 2026-12-28):**
+   - Done (PC-tested, 62 tests): step 1 target selection (`target_selector`, D-041); step 2 control math
+     (`controller`: offset, hard dead zone per axis, Kp 0.04, `stepToward` 2 deg/tick, D-042); step 3 thread
+     slots (`latest_value.hpp` template + `pi_mutex.hpp` with PTHREAD_PRIO_INHERIT, condition variable, D-046).
+   - **Start of next session (2026-12-29):** remind Omer to go over `pi_mutex.hpp` and `latest_value.hpp` with
+     him, and ask him the two open questions: (1) why `waitNewer` needs the condition `seq_ > last_seq` inside
+     `wait_for` (spurious wake-ups; data may already be there); (2) what goes wrong if `takeNewer` returned the
+     value even when `seq_` hadn't changed (the same offset corrected twice → overshoot).
+   - Plan 29/12: step 4 control thread (SCHED_FIFO, mlockall, clock_nanosleep TIMER_ABSTIME, period measured;
+     measure the frame copy time too, D-046); step 5 `main` (3 threads, `/etc/facetracker.conf`, SIGINT/SIGTERM/
+     SIGHUP, basic syslog); step 6 live tracking test on the Pi + rough Kp check; if time: minimal Search/state machine.
+   - Plan 30/12: Buildroot app package + `S90facetracker`, one rebuild (with nano), tests and measurements
+     (FR-10/11/12), bug fixes, READMEs, the patch (D-043). Then PR.
+4. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
-4. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+5. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)
