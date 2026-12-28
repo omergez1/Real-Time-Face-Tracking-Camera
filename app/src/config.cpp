@@ -72,6 +72,9 @@ void applySetting(Config& config, const std::string& key, const std::string& val
     else if (key == "tilt.pulse_at_plus45_us")  config.tilt.pulse_at_plus45_us  = parseInt(value);
     else if (key == "tilt.min_angle_deg")       config.tilt.min_angle_deg       = parseDouble(value);
     else if (key == "tilt.max_angle_deg")       config.tilt.max_angle_deg       = parseDouble(value);
+    else if (key == "detector.input_width")     config.detector.input_width     = parseInt(value);
+    else if (key == "detector.score_threshold")
+        config.detector.score_threshold = static_cast<float>(parseDouble(value));
     else throw std::runtime_error("unknown key '" + key + "'");
 }
 
@@ -90,6 +93,10 @@ Config defaultConfig()
     config.tilt.pulse_at_plus45_us = 700;  // smaller pulse = up (D-031)
     config.tilt.min_angle_deg = -30.0;
     config.tilt.max_angle_deg = 45.0;
+    // D-040: 320x240 (about 5x faster than 640x480, found a face at ~1.5-2 m);
+    // D-039: threshold 0.8. Final values are chosen in the system test (Stage 7).
+    config.detector.input_width = 320;
+    config.detector.score_threshold = 0.8f;
     return config;
 }
 
@@ -115,6 +122,25 @@ void validateServo(const ServoCalibration& cal, const std::string& axis)
                                      " us, outside " + std::to_string(kMinSafePulseUs) + " ... " +
                                      std::to_string(kMaxSafePulseUs) + " us");
         }
+    }
+}
+
+void validateDetector(const DetectorSettings& detector)
+{
+    const int width = detector.input_width;
+    if (width < kMinDetectorWidth || width > kMaxDetectorWidth) {
+        throw std::runtime_error("detector: input_width (" + std::to_string(width) +
+                                 ") must be between " + std::to_string(kMinDetectorWidth) +
+                                 " and " + std::to_string(kMaxDetectorWidth));
+    }
+    if (width % 4 != 0) {  // so that the height, width * 3/4, is a whole number
+        throw std::runtime_error("detector: input_width (" + std::to_string(width) +
+                                 ") must be a multiple of 4");
+    }
+    const float threshold = detector.score_threshold;
+    if (!(threshold > 0.0f && threshold <= 1.0f)) {  // written this way to catch NaN too
+        throw std::runtime_error("detector: score_threshold (" + formatNumber(threshold) +
+                                 ") must be greater than 0 and at most 1");
     }
 }
 
@@ -151,6 +177,7 @@ Config parseConfig(std::istream& text)
     // Check the final combination (file values + defaults together).
     validateServo(config.pan, "pan");
     validateServo(config.tilt, "tilt");
+    validateDetector(config.detector);
     return config;
 }
 

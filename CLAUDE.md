@@ -98,7 +98,7 @@ Consequences:
 **Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 (Bring-up) DONE ✅, Stage 2 (Servos) DONE ✅, Stage 3 (Vision) next
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅ (PR pending), Stage 4 (Tracking) next
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -125,7 +125,6 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
     `timing.csv` is exactly `1,2,3\n` (checked with `od -c`); `tracker.log` has µs timestamps;
     nothing leaks into `/var/log/messages`. `logrotate -d` OK after the `su root root` fix.
   - `KernelPageSize: 4 kB` (`getconf` isn't in the image; use `/proc/self/smaps`).
-- **No application code yet.**
 
 ### Camera (checked with `v4l2-ctl --list-formats-ext`)
 "HD 2MP WEBCAM", USB ID `1d6c:0103`, UVC 1.00, USB 2.0. At **640×480: MJPG, H264 and YUYV,
@@ -135,7 +134,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Development setup (Pi access)
 - Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
   different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
-  `ip addr show wlan0` (last seen `192.168.68.118`).
+  `ip addr show wlan0` (last seen `192.168.68.111`, 2026-12-28).
 - Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
 - SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
   that changes the Pi is announced first.
@@ -168,10 +167,32 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      was briefly powered with reversed polarity: replaced, marked "suspect". A faint hum while holding is normal.
    - Known gap: `servo_test` doesn't catch SIGHUP (SSH drop) → PWM stays enabled. The real program's
      signal handling (Stage 4/6) must cover SIGHUP too, or the service has no terminal anyway.
-   - **Next: Stage 3 (vision):** V4L2 capture (raw V4L2, D-022), YUYV vs MJPEG decision, YuNet.
-2. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+2. **Stage 3 (vision) DONE (2026-12-28), branch `stage3/vision`:**
+   - Done: YUYV chosen (D-035). `V4L2Capture` class (raw V4L2, 4 mmap buffers, newest frame only, poll() with
+     timeout, D-036) and `capture_test` (Pi only: it needs OpenCV, which is only in Buildroot's staging).
+   - Measured on the Pi (2026-12-27): 300/300 frames, 0 lost, 0 corrupted; **timestamps are CLOCK_MONOTONIC,
+     start of frame** (use the kernel timestamp for FR-11); frame age 24 ms (USB transfer of 614400 bytes);
+     **25 fps in YUYV** (MJPEG gives 30; anti-flicker 50 Hz kept, D-037); the camera needs **~2 s after
+     STREAMON** before the first frame (Init needs a longer first timeout, e.g. 3 s). frame.jpg looks right.
+   - Planned: a separate session for a deep walkthrough of the capture code (only explaining, no changes).
+   - YuNet (2026-12-28): `FaceDetector` (plain `Face` struct, D-038), model in `app/models/` (in git),
+     `detect_test [input_width] [frames] [threshold]` saves every 25th frame with boxes in `frames/`.
+     Threshold **0.8** (D-039: real faces score 0.89–0.94, no false faces even at 0.5). 640×480: 42 ms/frame;
+     **320×240: 9.0 ms/frame, all 25 fps processed**, face found at ~1.5–2 m. Both are config settings
+     (`detector.input_width` = 320, `detector.score_threshold` = 0.8, D-040), 34 unit tests.
+     Misses seen: faces from steeply below, tilted heads, a face in front of a bright window (backlight).
+   - Note: the Pi still has the *old* `/etc/facetracker.conf` and `servo_test`. The new config keys would be
+     "unknown" to the old `servo_test`, so always copy the new config **and** rebuilt tools together.
+   - Ideas if real-time problems show up later (lecturer's tips; measure first, then check they help):
+     keep data in cache (320×240 frames fit in L2), limit OpenCV to 2 threads (`cv::setNumThreads`) and pin
+     threads to cores (CPU affinity), so capture/control get their own core.
+   - Distance test at 320: face found in 250/250 frames down to ~32 px wide (≈ 2.5 m, estimated from pixels),
+     scores 0.88–0.91, even against a bright window → NFR-01 looks met; tape-measured proof in Stage 7.
+   - **Next: Stage 4 (tracking):** threads (capture / vision / control), newest-frame hand-off, target selection
+     (FR-05, unit-tested on the PC), P-controller on new offsets + 50 Hz interpolation, SCHED_FIFO control loop.
+3. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
-3. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+4. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)

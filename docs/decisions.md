@@ -293,3 +293,57 @@ Options: (a) keep the ±90° ends and explain them in a comment  (b) the pulses 
 Decision: (b)
 Why: Every number in the config file is a real, reachable pulse that can be measured with `servo_test` by looking at the camera. Same straight-line model and the same pulses as before (pan 2444…556 µs, tilt 1533…700 µs, tilt level 1200 µs), so the behaviour doesn't change. (c) is shorter but its minus sign for the direction is easy to get wrong.
 Consequences: `ServoCalibration` has `pulse_at_zero_us` and `pulse_at_plus45_us`; `pulseForAngle` = zero + angle × (plus45 − zero) / 45. Config keys renamed (`*.pulse_at_zero_us`, `*.pulse_at_plus45_us`). The two pulses must differ (otherwise the line is flat).
+
+## D-035: Camera pixel format YUYV, MJPEG as the fallback
+Date: 2026-12-27 · Stage: 3
+Context: At 640×480 the camera offers MJPG, H264 and YUYV, each at 30 or 25 fps (`v4l2-ctl --list-formats-ext`). YuNet needs a BGR image. H264 is out: it's a video stream that needs a full video decoder.
+Options: (a) YUYV: raw, uncompressed (2 bytes per pixel, ~614 KB per frame)  (b) MJPEG: every frame is a JPEG (~30–60 KB)
+Decision: (a), with the format as a parameter of the capture code so MJPEG can be measured if YUYV causes trouble.
+Why: Only a cheap colour conversion (YUYV → BGR) per frame instead of a JPEG decode: less CPU and less latency, and the CPU is the tightest resource (C-04, YuNet also runs on it). Exact pixels, no compression artefacts.
+Consequences: ~18 MB/s over USB 2.0 at 30 fps: within what USB 2.0 can carry, but a large share of it. If frames are dropped or the camera lowers the fps (e.g. in low light), switch to MJPEG and compare the measured CPU time and latency.
+
+## D-036: V4L2 capture design: 4 buffers with "newest only", poll() with a timeout, no OpenCV in capture, check the timestamp clock
+Date: 2026-12-27 · Stage: 3
+Context: The capture class (raw V4L2, D-022) must give Vision the newest frame with a trustworthy capture time, and must never hang.
+Options and decisions:
+- Buffers: (a) 4 mmap'ed buffers; when several frames are ready, keep the newest and give the older ones straight back  (b) 2 buffers  (c) read() copies → **(a)**: the driver always has an empty buffer to fill while we hold one (no frames lost), and we never work on an old frame (CLAUDE.md §7). mmap: the frame reaches us without a copy.
+- Waiting: (a) `poll()` with a 1 s timeout, device opened `O_NONBLOCK`  (b) blocking `VIDIOC_DQBUF`  (c) busy loop → **(a)**: sleeps without using CPU, and an unplugged or stuck camera gives a timeout (→ Fault) instead of hanging forever; shutdown can stop the thread.
+- Colour conversion: (a) outside the capture class (`cv::cvtColor` in Vision)  (b) inside → **(a)**: the class stays plain V4L2 with one job and no OpenCV.
+- Timestamps: (a) read the buffer flags and report the clock (`V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC`, start/end of frame)  (b) assume → **(a)**, as CLAUDE.md §13 asks. If it's not monotonic, we'd stamp frames ourselves with `clock_gettime(CLOCK_MONOTONIC)` on arrival.
+Why: as above.
+Consequences: A `Frame` points into a driver buffer and is valid only until the next `grabNewest()`; the capture thread must copy it before handing it to Vision. The driver may change the format silently, so the class checks and refuses anything but exactly what was asked (640×480 YUYV). V4L2 can't be unit-tested on the PC; it's tested on the Pi with `capture_test`.
+
+## D-037: Keep the camera's 50 Hz anti-flicker; accept 25 fps in YUYV for now
+Date: 2026-12-27 · Stage: 3
+Context: `capture_test` measured 25.0 fps in YUYV although the driver accepted 30 fps. Camera setting: `power_line_frequency = 1 (50 Hz)`. Test with `v4l2-ctl --stream-mmap` in the same light: YUYV 640×480 = 25 fps, MJPEG 640×480 = 30 fps. So the sensor and anti-flicker can do 30; the camera's firmware delivers YUYV at 640×480 at most at 25 fps.
+Options: (a) keep anti-flicker on (50 Hz, Israel's mains)  (b) turn it off or set 60 Hz
+Decision: (a)
+Why: Without it, indoor lights (flickering at 100 Hz) can put dark bands across the image and the face, which hurts detection more than a few extra frames per second would help. And it isn't what limits YUYV anyway.
+Consequences: YUYV stays at 25 fps (40 ms between frames). FR-10 asks for ≥ 10 processed frames/s, and YuNet will probably be slower than 25 fps anyway, so this is enough for now. If the latency in Stage 4 (FR-11) needs it, measure MJPEG at 30 fps (smaller transfer, but a JPEG decode per frame) against YUYV before switching (D-035 fallback).
+
+## D-038: YuNet detector: model in git, plain Face struct, threshold 0.9, input size chosen by measurement
+Date: 2026-12-28 · Stage: 3
+Context: Face detection with OpenCV's `cv::FaceDetectorYN` (YuNet, D-001). Decisions about the model file, the result type, the confidence threshold and the image size YuNet works at.
+Options and decisions:
+- Model file `face_detection_yunet_2023mar.onnx` (opencv_zoo, MIT licence, 232589 bytes, SHA-256 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4): (a) in git under `app/models/`  (b) downloaded during the build → **(a)**: clone + make works without internet (CLAUDE.md §2a), and the file is small.
+- Result type: (a) our own `Face {x, y, width, height, score}` in `face.hpp`, without OpenCV types  (b) pass YuNet's `cv::Mat` table (N rows × 15 columns) on → **(a)**: the modules that use faces (target selection FR-05, the PID offset) can then be unit-tested on the PC, which has no OpenCV; and `face.score` is readable where `at<float>(i, 14)` is not. The 5 landmarks (eyes, nose, mouth) are dropped: nothing in the design uses them.
+- Score threshold: **0.9** (YuNet's usual default): fewer false faces; check real scores in the tests.
+- Input size: (a) 640×480  (b) 320×240 (4× fewer pixels, faster, but faces at 2 m only ~25 px)  (c) a parameter of `detect_test`, measure both → **(c)**; the final choice is recorded after the measurement.
+Why: as above.
+Consequences: `FaceDetector` is built for the Pi only (it needs OpenCV). Non-maximum suppression 0.3 and top-k 5000 are OpenCV's defaults. On the Pi the model sits in `/root` for now; the Buildroot package will install it (Stage 6).
+
+## D-039: Face score threshold 0.8 instead of 0.9 (changes D-038)
+Date: 2026-12-28 · Stage: 3
+Context: With 0.9, clear faces were missed: a tilted head, a face seen from below, a face in front of a bright ceiling. Test with the camera at face height, 640×480, threshold 0.5 (so every candidate is shown): real faces scored 0.89–0.94 (a tilted head 0.89); no box at all on anything that isn't a face (curtains, picture, door handle, chair). The threshold doesn't change the scores, it only decides which are kept: real faces score around 0.9, so a 0.9 threshold cut right through them.
+Options: (a) keep 0.9  (b) 0.8  (c) 0.5
+Decision: (b)
+Why: Leaves a margin below the typical real-face scores, so slightly harder faces (tilted, from the side) are still found, while non-faces scored far lower (< 0.5). 0.5 would leave no margin against false faces in other rooms (posters, photos, patterns).
+Consequences: Default in `FaceDetector` and `detect_test` is 0.8. Only one room tested so far: the threshold should become a setting in `/etc/facetracker.conf` (D-033) so it can be tuned on site; watch for false faces in later tests.
+
+## D-040: Detector input size and threshold are settings in /etc/facetracker.conf; default 320×240
+Date: 2026-12-28 · Stage: 3
+Context: Measured on the Pi (threshold 0.8): YuNet at 640×480 takes 42 ms per frame (~23 frames/s processed, frames skipped); at 320×240 it takes 9.0 ms (p99 9.2 ms), keeps up with all 25 camera frames/s, and still found a face ~62 px wide in the full frame (~1.5–2 m away) with score 0.90. 640 finds smaller, more distant faces. The final choice depends on the whole system (CPU left for the other threads, distance in the real setting).
+Options: (a) fix 320 in the code  (b) fix 640 in the code  (c) settings in the config file (D-033) with a default, final value chosen in the system test
+Decision: (c), keys `detector.input_width` (default **320**) and `detector.score_threshold` (default **0.8**, D-039).
+Why: Changing one line in the config file is enough to switch, without recompiling, both for us in Stage 7 and for a customer on site. 320 as the default: ~5× less CPU, every frame processed, ~34 ms from capture to a detected face (24 ms USB transfer + 9.4 ms).
+Consequences: Strict checks (D-033): input_width 160…640 and a multiple of 4 (height = width × 3/4), threshold in (0, 1]. `detect_test` keeps its own arguments for comparisons; the real program reads the config. The measured distance test (0.5/1/2 m, NFR-01) must confirm 320 at 2 m; otherwise switch the default to 640. **Result (2026-12-28):** at 320×240 a face was found in 250/250 frames while walking back to the end of the room, down to a box 32–34 px wide (≈ 2.5 m, estimated from the pixel size: ~554 px focal length for 60° over 640 px, ~15 cm face), scores 0.88–0.91, even in front of a bright window. 320 stays the default. The tape-measured NFR-01 test (printed face photo) is part of Stage 7.
