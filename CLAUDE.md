@@ -98,7 +98,7 @@ Consequences:
 **Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) in progress (branch `stage3/vision`)
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅ (PR pending), Stage 4 (Tracking) next
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -167,7 +167,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      was briefly powered with reversed polarity: replaced, marked "suspect". A faint hum while holding is normal.
    - Known gap: `servo_test` doesn't catch SIGHUP (SSH drop) → PWM stays enabled. The real program's
      signal handling (Stage 4/6) must cover SIGHUP too, or the service has no terminal anyway.
-2. **Stage 3 (vision), branch `stage3/vision`, in progress:**
+2. **Stage 3 (vision) DONE (2026-12-28), branch `stage3/vision`:**
    - Done: YUYV chosen (D-035). `V4L2Capture` class (raw V4L2, 4 mmap buffers, newest frame only, poll() with
      timeout, D-036) and `capture_test` (Pi only: it needs OpenCV, which is only in Buildroot's staging).
    - Measured on the Pi (2026-12-27): 300/300 frames, 0 lost, 0 corrupted; **timestamps are CLOCK_MONOTONIC,
@@ -186,7 +186,10 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
    - Ideas if real-time problems show up later (lecturer's tips; measure first, then check they help):
      keep data in cache (320×240 frames fit in L2), limit OpenCV to 2 threads (`cv::setNumThreads`) and pin
      threads to cores (CPU affinity), so capture/control get their own core.
-   - Next: measured distance test at 320 (0.5/1/2 m, `./detect_test 320 75`), then Stage 3 summary + PR.
+   - Distance test at 320: face found in 250/250 frames down to ~32 px wide (≈ 2.5 m, estimated from pixels),
+     scores 0.88–0.91, even against a bright window → NFR-01 looks met; tape-measured proof in Stage 7.
+   - **Next: Stage 4 (tracking):** threads (capture / vision / control), newest-frame hand-off, target selection
+     (FR-05, unit-tested on the PC), P-controller on new offsets + 50 Hz interpolation, SCHED_FIFO control loop.
 3. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
 4. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
