@@ -95,7 +95,7 @@ Consequences:
 
 ## 3. Status
 
-**Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
+**Last updated: 2026-12-28.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
 ### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅ (PR pending), Stage 4 (Tracking) next
@@ -125,6 +125,20 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
     `timing.csv` is exactly `1,2,3\n` (checked with `od -c`); `tracker.log` has µs timestamps;
     nothing leaks into `/var/log/messages`. `logrotate -d` OK after the `su root root` fix.
   - `KernelPageSize: 4 kB` (`getconf` isn't in the image; use `/proc/self/smaps`).
+
+### Submission (instructions: `~/Downloads/SubmissionInstructions.pdf`)
+- Deadline **31/12/2026 17:00** (work may continue after it). 2 slides (project description; tools used and why)
+  to Ziv and Eli by **1/1/2027 08:00**. Presentation: 30 min (description, HW/SW interaction, architecture,
+  tools and why, development process, difficulties, **demo**); they may ask about any code.
+- Repo link to both of them (Omer sends it). A **readme.md in every main folder** (root, `app/`, `br2-external/`,
+  `docs/`): missing so far.
+- Buildroot changes as a **patch** (D-043): `git diff 23c32637 HEAD -- rpi-buildroot-2026.08 br2-external Makefile`;
+  README names the base (the course tarball). Generate it at the end.
+- Start at boot via `/etc/init.d/S90facetracker` (D-045); monit only if time is left. Keep `PwmChannel` (D-044).
+- Tools to justify (not taught): C++17 (OpenCV 4 has no C API; YuNet is C++ only), CMake, GoogleTest,
+  OpenCV/YuNet, raw V4L2, rt-tests/stress-ng. syslog/rsyslog/logrotate/cron and BR2_EXTERNAL: recommended/taught by Allon.
+- **After submission (Omer asked):** explain how our CMake works (targets, find_package, toolchain file,
+  FetchContent), RAII in depth, and the deep walkthrough of the capture code.
 
 ### Camera (checked with `v4l2-ctl --list-formats-ext`)
 "HD 2MP WEBCAM", USB ID `1d6c:0103`, UVC 1.00, USB 2.0. At **640×480: MJPG, H264 and YUYV,

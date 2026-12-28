@@ -365,3 +365,27 @@ Options (rate limit): 1 deg/tick (50 deg/s), 2 deg/tick (100 deg/s), 4 deg/tick 
 Decision: (a), checked per axis (±64 px in x, ±48 px in y at 640×480); Kp **0.04 deg/px**; **2 deg/tick**.
 Why: The goal is a centred face (FR-06); (b) only pushes the face to the zone's edge. The jump at the edge (0 → ~2.5 deg) is smoothed by the rate limit. Per axis, so pan and tilt each decide on their own. Kp 0.04 corrects ~43% of the error per detection (the camera's scale is ~0.094 deg/px); a full correction would overshoot because of the capture → move delay. 2 deg/tick is smooth (less motion blur) and still follows a person walking at 1–2 m.
 Consequences: Signs follow D-031: pan = +Kp·dx, tilt = −Kp·dy (image y grows downward). Pure functions `offsetFromCentre`, `correctionFor`, `stepToward` in `controller.hpp`, 11 unit tests on the PC. All three values are starting points: tuned in the hardware test (Stage 4 step 6), then moved into `/etc/facetracker.conf`.
+
+## D-043: Buildroot changes are submitted as one patch made with git diff (BR2_EXTERNAL included)
+Date: 2026-12-28 · Stage: submission
+Context: The submission instructions ask for the Buildroot changes as a patch against the Buildroot package we received, without build output (`output/`, `dl/`), only build instructions (overlays, board, package, configs), and a readme naming the patch's base. Our changes live in `br2-external/` (D-017) plus the top-level `Makefile`; the vendored tree also has the course's i2c and dropbear exercise changes (commit 28365c88). The unmodified tarball is commit 23c32637.
+Options: (a) `git diff 23c32637 HEAD -- rpi-buildroot-2026.08 br2-external Makefile`, applied with `patch -p1` next to the extracted tarball  (b) move our files into the Buildroot tree (`configs/`, `board/facetracker/`, `package/facetracker/`) and diff only that tree
+Decision: (a). Confirmed with Omer that BR2_EXTERNAL inside the patch is fine; the exercise changes are included because they are in the image we run.
+Why: Keeps the BR2_EXTERNAL design (D-017) and still gives a real patch against the course tarball. `output/` and `dl/` are git-ignored, so they can't end up in it.
+Consequences: The patch is generated at the end (after the app package and the last rebuild). The README states: base = the course's `rpi-buildroot-2026.08.tar.gz`, extract, `patch -p1 < facetracker.patch`, `make`.
+
+## D-044: Keep our own PwmChannel instead of c-periphery
+Date: 2026-12-28 · Stage: submission
+Context: The submission instructions recommend off-the-shelf tools, e.g. c-periphery for PWM (a recommendation, not a requirement).
+Options: (a) keep `PwmChannel` (sysfs PWM, D-029)  (b) switch to c-periphery (Buildroot package)
+Decision: (a)
+Why: `PwmChannel` is done, unit-tested and tested on the hardware; it does the same thing c-periphery does (writes the sysfs PWM files), in ~100 lines with RAII cleanup. Switching costs time and adds a package without a gain.
+Consequences: Be ready to explain the choice in the presentation.
+
+## D-045: Start at boot with an /etc/init.d start script; monit only if time is left
+Date: 2026-12-28 · Stage: submission
+Context: The instructions ask for a start script in `/etc/init.d/` for programs that run at power-on, and recommend monit (process supervision and restart; such processes need no start script).
+Options: (a) `S90facetracker` init script  (b) monit
+Decision: (a) first; (b) at the end if there is time.
+Why: The init script is simple, fits the existing BusyBox init (`rcS` runs `S??*`), and is what the instructions name first. monit would restart the program after a crash or a Fault exit, but it is another package to configure and explain.
+Consequences: After a Fault exit the program stays stopped until reboot (visible in syslog).
