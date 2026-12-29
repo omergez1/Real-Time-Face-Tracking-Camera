@@ -96,7 +96,7 @@ int main(int argc, char* argv[]) {
 
         PwmChannel pan(0);   // GPIO12
         PwmChannel tilt(1);  // GPIO13
-        LatestValue<TrackTarget> targets;
+        LatestValue<ControlCommand> targets;
         LatestValue<ControlStatus> status_slot;
 
         std::string control_error;
@@ -126,8 +126,10 @@ int main(int argc, char* argv[]) {
                 const double sign = (step % 2 == 0) ? 1.0 : -1.0;
                 // 200 px right/below -> +8 deg pan, -4 deg tilt; then back.
                 published_capture_ns = monotonicNowNs();
-                targets.publish(TrackTarget{PixelOffset{sign * 200.0, sign * 100.0},
-                                            published_capture_ns});
+                ControlCommand command;  // Kind::Track by default
+                command.offset = PixelOffset{sign * 200.0, sign * 100.0};
+                command.capture_ns = published_capture_ns;
+                targets.publish(command);
                 ++step;
                 next_step += std::chrono::seconds(2);
             }

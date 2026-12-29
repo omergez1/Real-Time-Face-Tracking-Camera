@@ -70,7 +70,7 @@ void lockAllMemory() {
 }
 
 void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmChannel& tilt,
-                    LatestValue<TrackTarget>& targets, LatestValue<ControlStatus>& status_slot,
+                    LatestValue<ControlCommand>& commands, LatestValue<ControlStatus>& status_slot,
                     const std::atomic<bool>& running, std::vector<TickTiming>* timings) {
     makeRealTime(settings.priority);
 
@@ -84,8 +84,9 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
     int last_tilt_pulse = -1;
     bool new_target_applied = false;
 
-    std::uint64_t target_seq = 0;  // the sequence number of the last target we used
-    TrackTarget target;
+    std::uint64_t command_seq = 0;  // the sequence number of the last command we used
+    ControlCommand command;
+    std::uint64_t pending_goto_id = 0;  // a GoTo we are still moving to (0 = none, D-052)
     ControlStatus status;
     AngleHistory history;  // commanded angles of the last 32 ticks (D-050)
 
@@ -113,25 +114,33 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
             next_wake_ns += missed * settings.period_ns;
         }
 
-        // ---- 3. A NEW face offset? Then correct the target once (D-007) ----
-        if (targets.takeNewer(target_seq, target)) {
-            // The offset is ~43 ms old: subtract what the camera has moved since that frame
-            // was captured (D-050). Without a history entry that old, use it as it is.
-            double pan_then = commanded_pan;
-            double tilt_then = commanded_tilt;
-            history.anglesAt(target.capture_ns, pan_then, tilt_then);
-            const PixelOffset remaining =
-                remainingOffset(target.offset, commanded_pan - pan_then,
-                                commanded_tilt - tilt_then, settings.control.deg_per_px);
-            const AngleCorrection correction = correctionFor(
-                remaining, settings.image_width, settings.image_height, settings.control);
-            // Correct from where the camera points NOW, not from the old target (D-049).
-            // Adding to the target made it pile up: while the rate-limited camera was still
-            // on its way, every new frame added its correction again -> windup, overshoot.
-            target_pan = clampAngle(settings.pan, commanded_pan + correction.pan_deg);
-            target_tilt = clampAngle(settings.tilt, commanded_tilt + correction.tilt_deg);
-            status.based_on_capture_ns = target.capture_ns;
-            new_target_applied = true;
+        // ---- 3. A NEW command? Track: correct the target once (D-007). GoTo: set it. ----
+        if (commands.takeNewer(command_seq, command)) {
+            if (command.kind == ControlCommand::Kind::GoTo) {
+                // Search (D-052): an absolute angle, no P-control. Arrival is reported below.
+                target_pan = clampAngle(settings.pan, command.pan_deg);
+                target_tilt = clampAngle(settings.tilt, command.tilt_deg);
+                pending_goto_id = command.goto_id;
+            } else {
+                // The offset is ~43 ms old: subtract what the camera has moved since that
+                // frame was captured (D-050). Without a history entry that old, use it as is.
+                double pan_then = commanded_pan;
+                double tilt_then = commanded_tilt;
+                history.anglesAt(command.capture_ns, pan_then, tilt_then);
+                const PixelOffset remaining =
+                    remainingOffset(command.offset, commanded_pan - pan_then,
+                                    commanded_tilt - tilt_then, settings.control.deg_per_px);
+                const AngleCorrection correction = correctionFor(
+                    remaining, settings.image_width, settings.image_height, settings.control);
+                // Correct from where the camera points NOW, not from the old target (D-049).
+                // Adding to the target made it pile up: while the rate-limited camera was still
+                // on its way, every new frame added its correction again -> windup, overshoot.
+                target_pan = clampAngle(settings.pan, commanded_pan + correction.pan_deg);
+                target_tilt = clampAngle(settings.tilt, commanded_tilt + correction.tilt_deg);
+                status.based_on_capture_ns = command.capture_ns;
+                new_target_applied = true;
+                pending_goto_id = 0;  // tracking replaces any unfinished search move
+            }
         }
 
         // ---- 4. One rate-limited step toward the target, then the pulses ----
@@ -141,6 +150,15 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
         writeIfChanged(pan, pulseForAngle(settings.pan, commanded_pan), last_pan_pulse, status);
         writeIfChanged(tilt, pulseForAngle(settings.tilt, commanded_tilt), last_tilt_pulse, status);
         history.record(monotonicNowNs(), commanded_pan, commanded_tilt);  // D-050
+        // A GoTo is reached when both axes are exactly at the target (stepToward lands
+        // exactly on it). Vision then waits for the camera to settle (FR-03, D-052).
+        if (pending_goto_id != 0 && commanded_pan == target_pan && commanded_tilt == target_tilt) {
+            status.arrived_goto_id = pending_goto_id;
+            status.arrived_ns = monotonicNowNs();
+            pending_goto_id = 0;
+        }
+        status.pan_deg = commanded_pan;
+        status.tilt_deg = commanded_tilt;
 
         // ---- 5. Tell Vision what happened (it writes the log, D-013) ----
         if (new_target_applied) {

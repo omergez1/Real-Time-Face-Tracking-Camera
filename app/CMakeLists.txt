@@ -34,6 +34,10 @@ target_include_directories(target_selector PUBLIC src)
 add_library(controller STATIC src/controller.cpp)
 target_include_directories(controller PUBLIC src)
 
+# State machine: Search / Detect / Track / Lost (D-052). Pure logic, tested on the PC.
+add_library(state_machine STATIC src/state_machine.cpp)
+target_link_libraries(state_machine PUBLIC controller target_selector servo_mapping)
+
 # Thread hand-off slots (D-046): header-only (templates), so an INTERFACE library: it only
 # passes on the include folder and the pthread link flag to whoever uses it.
 find_package(Threads REQUIRED)
@@ -75,7 +79,7 @@ if(OpenCV_FOUND)
     # The product program (D-048): Capture, Vision and Control threads; settings from
     # /etc/facetracker.conf; events and timing through syslog.
     add_library(vision STATIC src/vision.cpp src/event_log.cpp)
-    target_link_libraries(vision PUBLIC face_detector target_selector controller control_loop
+    target_link_libraries(vision PUBLIC face_detector state_machine controller control_loop
                           thread_slots ${OpenCV_LIBS})
     add_executable(facetracker src/main.cpp)
     target_link_libraries(facetracker PRIVATE vision control_loop v4l2_capture config)
