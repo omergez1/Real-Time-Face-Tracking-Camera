@@ -26,6 +26,30 @@ target_link_libraries(config PUBLIC servo_mapping)
 add_executable(servo_test src/servo_test.cpp)
 target_link_libraries(servo_test PRIVATE pwm_channel config)
 
+# Which face to follow (FR-05, D-041). Plain Face structs only, tested on the PC.
+add_library(target_selector STATIC src/target_selector.cpp)
+target_include_directories(target_selector PUBLIC src)
+
+# Control math: dead zone, P-gain, rate limit (D-042). Plain numbers only, tested on the PC.
+add_library(controller STATIC src/controller.cpp)
+target_include_directories(controller PUBLIC src)
+
+# Thread hand-off slots (D-046): header-only (templates), so an INTERFACE library: it only
+# passes on the include folder and the pthread link flag to whoever uses it.
+find_package(Threads REQUIRED)
+add_library(thread_slots INTERFACE)
+target_include_directories(thread_slots INTERFACE src)
+target_link_libraries(thread_slots INTERFACE Threads::Threads)
+
+# The Control thread's 20 ms loop (D-047): SCHED_FIFO, clock_nanosleep, PWM writes.
+# Needs root and real PWM, so it is tested on the Pi (control_test), not with unit tests.
+add_library(control_loop STATIC src/control_loop.cpp)
+target_link_libraries(control_loop PUBLIC controller servo_mapping pwm_channel thread_slots)
+
+# Stage 4 tool: run only the control loop; measure its period (FR-12), fake target steps.
+add_executable(control_test src/control_test.cpp)
+target_link_libraries(control_test PRIVATE control_loop config)
+
 # Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
 # but it needs a real camera, so it is tested on the Pi with capture_test.
 add_library(v4l2_capture STATIC src/v4l2_capture.cpp)
@@ -47,6 +71,14 @@ if(OpenCV_FOUND)
     # Stage 3 tool: live detection; detection time, processed fps, detected.jpg.
     add_executable(detect_test src/detect_test.cpp)
     target_link_libraries(detect_test PRIVATE face_detector v4l2_capture ${OpenCV_LIBS})
+
+    # The product program (D-048): Capture, Vision and Control threads; settings from
+    # /etc/facetracker.conf; events and timing through syslog.
+    add_library(vision STATIC src/vision.cpp src/event_log.cpp)
+    target_link_libraries(vision PUBLIC face_detector target_selector controller control_loop
+                          thread_slots ${OpenCV_LIBS})
+    add_executable(facetracker src/main.cpp)
+    target_link_libraries(facetracker PRIVATE vision control_loop v4l2_capture config)
 else()
     message(STATUS "OpenCV not found: skipping the OpenCV programs (they are built for the Pi)")
 endif()

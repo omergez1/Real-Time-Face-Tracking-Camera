@@ -347,3 +347,108 @@ Options: (a) fix 320 in the code  (b) fix 640 in the code  (c) settings in the c
 Decision: (c), keys `detector.input_width` (default **320**) and `detector.score_threshold` (default **0.8**, D-039).
 Why: Changing one line in the config file is enough to switch, without recompiling, both for us in Stage 7 and for a customer on site. 320 as the default: ~5× less CPU, every frame processed, ~34 ms from capture to a detected face (24 ms USB transfer + 9.4 ms).
 Consequences: Strict checks (D-033): input_width 160…640 and a multiple of 4 (height = width × 3/4), threshold in (0, 1]. `detect_test` keeps its own arguments for comparisons; the real program reads the config. The measured distance test (0.5/1/2 m, NFR-01) must confirm 320 at 2 m; otherwise switch the default to 640. **Result (2026-12-28):** at 320×240 a face was found in 250/250 frames while walking back to the end of the room, down to a box 32–34 px wide (≈ 2.5 m, estimated from the pixel size: ~554 px focal length for 60° over 640 px, ~15 cm face), scores 0.88–0.91, even in front of a bright window. 320 stays the default. The tape-measured NFR-01 test (printed face photo) is part of Stage 7.
+
+## D-041: Target selection: "same target" = nearest centre within 1.5 face widths; stay loyal when the target is missing
+Date: 2026-12-28 · Stage: 4
+Context: FR-05 / D-011: keep tracking the current target, else take the largest face. Open points: when is a face "the same target", and what happens when the target is missing in a frame while other faces are visible (we saw scores dip below the threshold for single frames).
+Options (same target): (a) nearest centre, only if closer than 1.5 × the target's width  (b) nearest centre, no limit  (c) position + size (box overlap)
+Options (target missing): (a) stay loyal: report "no target" (→ Lost, wait up to 2 s); only without a current target take the largest  (b) switch to the largest remaining face at once
+Decision: (a) and (a).
+Why: Between two frames (40 ms) a face moves only a little; another person is usually farther away. The limit scales with the face's size, so a near (large) face may move more pixels than a far one. (b) would jump to whoever is left as soon as the target leaves. Staying loyal avoids switching people because of a one-frame detection miss; it matches "keep tracking the same target" (FR-05) and uses the same 2 s as FR-07.
+Consequences: Pure functions on `Face` (`selectTarget`, `findSameTarget`, `largestFace`), 8 unit tests on the PC. The state (current target, Lost timer) belongs to the state machine (Stage 4/5), not to these functions. The 1.5 is a constant to check in the hardware test: fast head movements near the camera may need more.
+
+## D-042: Control math: hard dead zone per axis, Kp 0.04 deg/px, rate limit 2 deg per tick
+Date: 2026-12-28 · Stage: 4
+Context: D-007/D-008/D-009 fix the structure (P-only on new offsets, 50 Hz interpolation, ±10% dead zone). Open: how the dead zone behaves, the starting Kp, and the rate limit per 20 ms tick.
+Options (dead zone): (a) "hard": 0 inside, Kp × the full offset outside  (b) "soft": Kp × only the part beyond the zone edge
+Options (rate limit): 1 deg/tick (50 deg/s), 2 deg/tick (100 deg/s), 4 deg/tick (200 deg/s); the MG90S can do ~12 deg/tick
+Decision: (a), checked per axis (±64 px in x, ±48 px in y at 640×480); Kp **0.04 deg/px**; **2 deg/tick**.
+Why: The goal is a centred face (FR-06); (b) only pushes the face to the zone's edge. The jump at the edge (0 → ~2.5 deg) is smoothed by the rate limit. Per axis, so pan and tilt each decide on their own. Kp 0.04 corrects ~43% of the error per detection (the camera's scale is ~0.094 deg/px); a full correction would overshoot because of the capture → move delay. 2 deg/tick is smooth (less motion blur) and still follows a person walking at 1–2 m.
+Consequences: Signs follow D-031: pan = +Kp·dx, tilt = −Kp·dy (image y grows downward). Pure functions `offsetFromCentre`, `correctionFor`, `stepToward` in `controller.hpp`, 11 unit tests on the PC. All three values are starting points: tuned in the hardware test (Stage 4 step 6), then moved into `/etc/facetracker.conf`.
+
+## D-043: Buildroot changes are submitted as one patch made with git diff (BR2_EXTERNAL included)
+Date: 2026-12-28 · Stage: submission
+Context: The submission instructions ask for the Buildroot changes as a patch against the Buildroot package we received, without build output (`output/`, `dl/`), only build instructions (overlays, board, package, configs), and a readme naming the patch's base. Our changes live in `br2-external/` (D-017) plus the top-level `Makefile`; the vendored tree also has the course's i2c and dropbear exercise changes (commit 28365c88). The unmodified tarball is commit 23c32637.
+Options: (a) `git diff 23c32637 HEAD -- rpi-buildroot-2026.08 br2-external Makefile`, applied with `patch -p1` next to the extracted tarball  (b) move our files into the Buildroot tree (`configs/`, `board/facetracker/`, `package/facetracker/`) and diff only that tree
+Decision: (a). Confirmed with Omer that BR2_EXTERNAL inside the patch is fine; the exercise changes are included because they are in the image we run.
+Why: Keeps the BR2_EXTERNAL design (D-017) and still gives a real patch against the course tarball. `output/` and `dl/` are git-ignored, so they can't end up in it.
+Consequences: The patch is generated at the end (after the app package and the last rebuild). The README states: base = the course's `rpi-buildroot-2026.08.tar.gz`, extract, `patch -p1 < facetracker.patch`, `make`.
+
+## D-044: Keep our own PwmChannel instead of c-periphery
+Date: 2026-12-28 · Stage: submission
+Context: The submission instructions recommend off-the-shelf tools, e.g. c-periphery for PWM (a recommendation, not a requirement).
+Options: (a) keep `PwmChannel` (sysfs PWM, D-029)  (b) switch to c-periphery (Buildroot package)
+Decision: (a)
+Why: `PwmChannel` is done, unit-tested and tested on the hardware; it does the same thing c-periphery does (writes the sysfs PWM files), in ~100 lines with RAII cleanup. Switching costs time and adds a package without a gain.
+Consequences: Be ready to explain the choice in the presentation.
+
+## D-045: Start at boot with an /etc/init.d start script; monit only if time is left
+Date: 2026-12-28 · Stage: submission
+Context: The instructions ask for a start script in `/etc/init.d/` for programs that run at power-on, and recommend monit (process supervision and restart; such processes need no start script).
+Options: (a) `S90facetracker` init script  (b) monit
+Decision: (a) first; (b) at the end if there is time.
+Why: The init script is simple, fits the existing BusyBox init (`rcS` runs `S??*`), and is what the instructions name first. monit would restart the program after a crash or a Fault exit, but it is another package to configure and explain.
+Consequences: After a Fault exit the program stays stopped until reboot (visible in syslog).
+
+## D-046: Thread hand-off slots: one template, condition variable, priority-inheritance mutex
+Date: 2026-12-28 · Stage: 4
+Context: Capture → Vision passes the newest frame, Vision → Control the newest face offset (D-006, D-007). Control runs with SCHED_FIFO; Vision with normal priority. Open: separate Capture thread or not, how to build the slots, how Vision waits, how Control reads without risking its deadline.
+Options (Capture thread): (a) keep it (D-006), Capture copies each frame into the slot  (b) Vision calls `grabNewest()` itself
+Options (slot code): (a) one template `LatestValue<T>`  (b) two hand-written classes
+Options (Vision waits): (a) condition variable  (b) polling with sleep
+Options (Control reads): (a) plain `std::mutex`  (b) pthread mutex with `PTHREAD_PRIO_INHERIT`  (c) `try_lock`, keep the old target when busy  (d) lock-free atomics
+Decision: (a), (a), (a), (b).
+Why: Capture: buffers go back to the kernel at once, so the newest frame stays fresh even when detection is slow; the copy is needed anyway (the mmap buffer is reused by the camera) and should be ~0.1 ms, small next to detection (9–42 ms); to be measured in step 4, revisit if it isn't small. Template: the same logic written and tested once. Condition variable: Vision sleeps without CPU and wakes at once. Priority inheritance (Omer's choice): it bounds Control's wait to the short critical section even when Vision is preempted while holding the lock; `try_lock` would keep the loop on time but leave the target's freshness unbounded in that case, and FR-11 is about freshness. Real-time means a bounded worst case.
+Consequences: `PiMutex` wraps `pthread_mutex_*` (std::mutex has no protocol setting) in RAII style; `std::condition_variable_any` is used because the plain one only accepts std::mutex. The glibc toolchain supports PTHREAD_PRIO_INHERIT (checked in staging's pthread.h). Priority inheritance only matters once Control runs with SCHED_FIFO; its effect is shown in the stress-ng test. 9 unit tests with real threads (wake-up, timeout, close, 100 000 values without a torn or older read).
+
+## D-047: The Control thread: one loop function, SCHED_FIFO 80, Fault without RT, skip missed ticks, status slot back to Vision
+Date: 2026-12-29 · Stage: 4
+Context: FR-12 (20 ms loop), D-007 (correct only on new offsets), D-013 (Control never calls syslog()). Kernel checked: `CONFIG_PREEMPT=y` (low-latency, not PREEMPT_RT), `CONFIG_HIGH_RES_TIMERS=y` (µs-precise `clock_nanosleep`), HZ 250.
+Options and decisions:
+- Code structure: (a) a pure `ControlCore` class (PC-tested) + thin thread shell  (b) **one loop function**, tested on the assembled Pi. → (b): the math is already PC-tested (`controller`, D-042); the loop itself is about timing and real movement, which only the Pi can show.
+- SCHED_FIFO priority: 99 / **80** / 50. → 80: above every normal thread, below the kernel's critical threads at 99; a runaway loop at 99 could freeze the Pi.
+- If SCHED_FIFO or mlockall fails: (a) **Fault and exit**  (b) warn and run without. → (a): FR-12 can't be promised without them; a silent fallback would hide it.
+- `mlockall(MCL_CURRENT | MCL_FUTURE)` once at startup: no page fault can stall Control (costs ~100–200 MB locked of 4 GB).
+- Woken more than a period late: (a) **skip the missed ticks**, count an overrun  (b) run them back to back. → (a): a burst of servo steps has no benefit.
+- Timing data for the log: (a) **a status slot `LatestValue<ControlStatus>` back to Vision, which writes the syslog line**  (b) Control calls `syslog()` itself  (c) Control fills an array, printed at exit. → (a).
+Why (a) for logging, and why Omer's two other ideas were not chosen:
+- *"Control calls syslog() and the time is subtracted from its sleep":* the subtraction already happens (`TIMER_ABSTIME` sleeps until the mark, not for 20 ms). The problem is the worst case, not the average: `syslog()` blocks when rsyslogd's socket buffer is full (rsyslogd busy or restarted by logrotate), glibc's syslog has an internal lock without priority inheritance (the same priority inversion PiMutex solves), and it allocates memory. Unbounded → rejected.
+- *"A separate low-priority logger thread":* for Control exactly as real-time as (a) (one bounded publish either way). But it adds a 4th thread and two input slots (capture/detection times from Vision, command times from Control), while Vision already has its part of each frame's line. Its only advantage: if rsyslogd blocks, Vision isn't held up (tracking would pause; Control still holds the servos on time). And the lecturer's PDR note was explicitly "no logger thread".
+Consequences: the timing line is written one frame late (as in D-013). The loop writes a pulse only when it changed. Write errors are counted in the status (no syslog in the loop); Vision logs them. Ctrl+C during the sleep (EINTR) just sleeps again to the same mark. `control_test` measures the period on the Pi (p99/max, overruns), also under stress-ng.
+**Result (2026-12-29, Pi, 60 s each):** idle: period p99 20.002 ms, max 20.003 ms, wake-up delay p99 6 µs, max 7 µs, 0 overruns. Under `stress-ng --cpu 4` (all cores 100 %): period p99 20.013 ms, max 20.078 ms, wake-up delay p99 17 µs, max 81 µs, 0 overruns. `steps` mode: pan +8° right and back, tilt −4° (down) and back, confirmed in sysfs (tilt 1200000 ↔ 1244000 ns, mid-move samples show the 2° steps); the 4° tilt move is small to the eye (1289 µs = 8° is clearly visible). The formal 10-minute FR-12 test is part of the final measurements.
+
+## D-048: The facetracker program: signals with sigwait in main, forget the target after 2 s, timing CSV, model path argument
+Date: 2026-12-29 · Stage: 4
+Context: Step 5 connects Capture, Vision and Control into one program (`facetracker`). Open: how signals reach a multi-threaded program, when Vision stops being loyal to a missing target (before the Stage 5 state machine), what one timing line contains, where the model path comes from.
+Options and decisions:
+- Signals: (a) a handler that sets a flag (like `control_test`)  (b) **block SIGINT/SIGTERM/SIGHUP in every thread (mask set before any thread exists, inherited), main waits with `sigwait()`**. → (b): no worker is ever interrupted by EINTR, and shutdown runs as normal code in main (stop flag, close the frame slot, join). A thread that fails reports it with `kill(getpid(), SIGUSR1)`, which main also waits for → one shutdown path for signals and Faults.
+- Missing target: (a) **forget it after 2 s without it (FR-07)**, log "face lost"; the next face found becomes the target (largest)  (b) never forget. → (a); in Stage 5 this becomes Lost → Search.
+- Timing line (local1 → `/var/log/timing.csv`, FR-08): `frame_seq, capture_ms, detect_ms, faces, dx, dy, cmd_capture_ms, cmd_ms, latency_ms, period_ms, overruns, copy_ms`. The cmd_* columns come from Control's status slot (D-047): latency = cmd_ms − cmd_capture_ms (FR-11), one frame late (D-013). `detect_ms` includes the YUYV→BGR conversion. `copy_ms` (added for D-046) is the Capture thread's copy out of the driver's buffer; publish() copies once more, so the total is about twice that.
+- Model path: (a) **optional command-line argument, default `/usr/share/facetracker/face_detection_yunet_2023mar.onnx`** (where the Buildroot package will install it)  (b) a config key. → (a): a customer never needs to change it.
+Why: as above.
+Consequences: Init failures (config, mlockall, model, camera, PWM) and thread exceptions are logged with LOG_ERR and the program exits with 1; the destructors still disable the PWM and close the camera. No frame for 3 s at start / 1 s later is a Fault. Events (found, lost, started, stopped, faults) go to syslog local0 and to stderr; timing lines only to syslog. Without Search (Stage 5) the camera holds still until a face appears.
+
+## D-049: Correct from the commanded angle, not from the old target (windup fix); field of view measured
+Date: 2026-12-29 · Stage: 4
+Context: First live tracking runs (45 s each, the camera followed Omer but oscillated a lot). The timing log showed the face jumping from one edge to the other: dx ≈ +275 → −269 → +276 px, later dy ±200 px, about once a second; only 15 % of the frames had the face inside the dead zone. Cause: each new offset was added to the TARGET (`target += Kp·dx`). The camera moves at most 2° per tick = 4° per frame, while one frame's correction can be ~11°; so while the camera was still on its way, every new frame added its correction again → the target piled up (integrator windup), the camera swung past the face, and the same happened in the other direction.
+Options: (a) correct from the commanded angle: `target = commanded + Kp·dx`  (b) correct from the commanded angle at the frame's capture time (a short history of commanded angles)  (c) lower Kp or the rate limit
+Decision: (a) now; (b) next, measured before/after.
+Why: (a) removes the cause with one line: each frame's correction replaces the plan instead of adding to it, so Kp really is 0.04 again. (c) only weakens the symptom.
+Consequences: Result (45 s, Omer moving): face in 94 % of the frames (76 % and 44 % before), average |dx| 47 px / |dy| 47 px (99/77 and 122/72 before), face inside the dead zone 63 % of the frames (15 % and 12 % before), latency p99 41.8 ms. FR-05 seen live: with a second person in view it stayed on Omer; when the other person blocked him, it switched after 2 s (D-048). Some overshoot remains: the frame is ~43 ms old when Control uses it (24 ms USB transfer + ~0.2 ms copy + 9.3 ms detection + 0–20 ms until the next tick, matching the measured latency), and at full speed the camera has moved ~4° (~45 px) more by then → fix (b).
+Field of view measured in our mode (640×480 YUYV, photos from `capture_test` of a tape measure): vertical ≈ 41° (95 cm visible at 126 cm), horizontal ≈ 56° (39 cm visible at 36.5 cm; the edges are compressed by the lens's barrel distortion). Near the image centre both axes give ≈ 0.09°/px (square pixels). The camera crops the sides of its 16:9 sensor in the 4:3 mode (the PC viewer showed a wider picture with the same height). So Kp 0.04 corrects ~44 % of the error per frame; C-07's "≈ 60°" was close.
+
+## D-050: Latency compensation: subtract what the camera already moved since the frame was captured
+Date: 2026-12-29 · Stage: 4
+Context: After D-049 the camera still oscillated after quick moves and sometimes while Omer stood still (run 4: pan swinging dx ≈ +130 ↔ −120 px every ~0.4 s for several seconds). The offset is ~43 ms old when Control uses it; at full speed the camera has turned ~4° (~45 px) more by then, so correcting from the current angle with the old offset still overshoots.
+Options: (a) keep D-049 only  (b) keep a short history of commanded angles; for each new target take the angles at the frame's capture time and subtract the movement since then from the offset  (c) lower Kp / the rate limit
+Decision: (b)
+Why: It removes the delay error itself instead of slowing the camera down. `remaining dx = dx − (pan now − pan at capture) / 0.09`, `remaining dy = dy + (tilt now − tilt at capture) / 0.09` (image y points down; 0.09°/px measured, D-049); the dead zone and Kp are applied to what is left now.
+Consequences: `AngleHistory`: a fixed ring buffer of 32 ticks (640 ms, no allocation, safe in the RT loop), recorded every tick after the PWM write; if the capture time is older than the history, the offset is used as it is. `remainingOffset()` in the control math. 8 unit tests (70 in total). Same step test (stepping ~1 m left ↔ right 5 times, 45 s), run 4 (D-049 only) → run 5 (with D-050): overshoots pan 58 → **1**, tilt 15 → **4**; face in the dead zone 43 % → **79 %** of the frames; average |dx| 74 → 38 px; latency p99 43 ms, 0 overruns. After each step the face is back near the centre in ~0.5 s and stays there. Assumes the servo follows the commanded angle quickly (2° per tick is far below the MG90S's speed).
+
+## D-051: The allowed target jump grows while the target is missing
+Date: 2026-12-29 · Stage: 4
+Context: Run 5 (D-050): from 17.2 to 21.2 s Omer's face was visible but rejected as "not the same target" in 93 frames; the camera froze and logged "face lost" twice. Likely cause: during a fast step close to the camera YuNet missed a few frames (motion blur); the remembered target stays at its last position while the person keeps moving, so when found again it is more than 1.5 widths away (D-041) and stays rejected until the 2 s timeout.
+Options: (a) the allowed jump grows with the number of frames the target has been missing  (b) if only one face is visible, take it  (c) forget the target sooner (2 s → 0.5 s)
+Decision: (a): 1.5 widths + 0.5 width per missed frame, at most 3 widths.
+Why: (b) breaks FR-05: with two people in view, a one-frame miss of the target would switch to the other person at once (Omer's point). (c) still freezes and switches people more easily. (a) stays strict while the target is seen every frame and only widens while it is missing; the cap keeps a neighbour (~3 widths away, shoulder to shoulder) from being taken in most cases.
+Consequences: `allowedJumpInWidths(frames_missed)`; Vision counts missed frames. Shoulder-to-shoulder people with the target missing for 3+ frames can still be confused (no identity recognition, D-011). 0.5 and 3 are starting values to check in tests. The timing log gets two more columns, `target_w` (the target's box width, px) and `missed`, so a freeze can be explained from the data. 3 more unit tests (73 in total). Run 6 (two people in view on purpose, 45 s): at the start it took the larger face; when that face disappeared it stayed loyal for 2 s instead of jumping to the other person (FR-05 as designed); the target was found again 38 times after 1+ missed frames (growth working). The remaining losses were frames where YuNet found no face at all (fast moves, turning, very close), a detection limit, not selection.

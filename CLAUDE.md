@@ -95,10 +95,10 @@ Consequences:
 
 ## 3. Status
 
-**Last updated: 2026-12-27.** Keep this section current at the end of every step, so a new
+**Last updated: 2026-12-29.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅ (PR pending), Stage 4 (Tracking) next
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) in progress (branch `stage4/tracking`)
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -126,6 +126,20 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
     nothing leaks into `/var/log/messages`. `logrotate -d` OK after the `su root root` fix.
   - `KernelPageSize: 4 kB` (`getconf` isn't in the image; use `/proc/self/smaps`).
 
+### Submission (instructions: `~/Downloads/SubmissionInstructions.pdf`)
+- Deadline **31/12/2026 17:00** (work may continue after it). 2 slides (project description; tools used and why)
+  to Ziv and Eli by **1/1/2027 08:00**. Presentation: 30 min (description, HW/SW interaction, architecture,
+  tools and why, development process, difficulties, **demo**); they may ask about any code.
+- Repo link to both of them (Omer sends it). A **readme.md in every main folder** (root, `app/`, `br2-external/`,
+  `docs/`): missing so far.
+- Buildroot changes as a **patch** (D-043): `git diff 23c32637 HEAD -- rpi-buildroot-2026.08 br2-external Makefile`;
+  README names the base (the course tarball). Generate it at the end.
+- Start at boot via `/etc/init.d/S90facetracker` (D-045); monit only if time is left. Keep `PwmChannel` (D-044).
+- Tools to justify (not taught): C++17 (OpenCV 4 has no C API; YuNet is C++ only), CMake, GoogleTest,
+  OpenCV/YuNet, raw V4L2, rt-tests/stress-ng. syslog/rsyslog/logrotate/cron and BR2_EXTERNAL: recommended/taught by Allon.
+- **After submission (Omer asked):** explain how our CMake works (targets, find_package, toolchain file,
+  FetchContent), RAII in depth, and the deep walkthrough of the capture code.
+
 ### Camera (checked with `v4l2-ctl --list-formats-ext`)
 "HD 2MP WEBCAM", USB ID `1d6c:0103`, UVC 1.00, USB 2.0. At **640×480: MJPG, H264 and YUYV,
 each at 30 or 25 fps** (also 1280×720 and 1920×1080). Leaning to **YUYV** for Stage 3: no JPEG
@@ -134,7 +148,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Development setup (Pi access)
 - Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
   different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
-  `ip addr show wlan0` (last seen `192.168.68.111`, 2026-12-28).
+  `ip addr show wlan0` (last seen `192.168.68.115`, 2026-12-29).
 - Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
 - SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
   that changes the Pi is announced first.
@@ -190,9 +204,27 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      scores 0.88–0.91, even against a bright window → NFR-01 looks met; tape-measured proof in Stage 7.
    - **Next: Stage 4 (tracking):** threads (capture / vision / control), newest-frame hand-off, target selection
      (FR-05, unit-tested on the PC), P-controller on new offsets + 50 Hz interpolation, SCHED_FIFO control loop.
-3. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+3. **Stage 4 (tracking), branch `stage4/tracking` (in progress, 2026-12-28):**
+   - Done (PC-tested, 62 tests): step 1 target selection (`target_selector`, D-041); step 2 control math
+     (`controller`: offset, hard dead zone per axis, Kp 0.04, `stepToward` 2 deg/tick, D-042); step 3 thread
+     slots (`latest_value.hpp` template + `pi_mutex.hpp` with PTHREAD_PRIO_INHERIT, condition variable, D-046).
+   - **2026-12-29:** step 4 control loop (`control_loop`, `control_test`, D-047): FR-12 idle p99 20.002 ms, under
+     stress-ng p99 20.013 / max 20.078 ms, 0 overruns. Step 5 `facetracker` (main + capture/vision/control, sigwait,
+     syslog, D-048). Live tracking works: 25 fps, latency p99 42–57 ms, frame copy 0.1 ms. Windup bug fixed (D-049); latency compensation (D-050: overshoots 58 → 1 in the step test, face centred 79 %); target jump limit grows while missing (D-051);
+     field of view measured (≈56°×41°, 0.09°/px at the centre). **Next:** Stage 4 questions + PR, then Stage 5 (Search + state machine).
+     Pi IP 192.168.68.115. BusyBox has no `timeout`/`pgrep`: use `cmd & sleep N; kill -INT $(pidof cmd)`.
+   - (done) **Start of 2026-12-29 session:** remind Omer to go over `pi_mutex.hpp` and `latest_value.hpp` with
+     him, and ask him the two open questions: (1) why `waitNewer` needs the condition `seq_ > last_seq` inside
+     `wait_for` (spurious wake-ups; data may already be there); (2) what goes wrong if `takeNewer` returned the
+     value even when `seq_` hadn't changed (the same offset corrected twice → overshoot).
+   - Plan 29/12: step 4 control thread (SCHED_FIFO, mlockall, clock_nanosleep TIMER_ABSTIME, period measured;
+     measure the frame copy time too, D-046); step 5 `main` (3 threads, `/etc/facetracker.conf`, SIGINT/SIGTERM/
+     SIGHUP, basic syslog); step 6 live tracking test on the Pi + rough Kp check; if time: minimal Search/state machine.
+   - Plan 30/12: Buildroot app package + `S90facetracker`, one rebuild (with nano), tests and measurements
+     (FR-10/11/12), bug fixes, READMEs, the patch (D-043). Then PR.
+4. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
-4. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
+5. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
 ### Facts about the board and image (checked)
