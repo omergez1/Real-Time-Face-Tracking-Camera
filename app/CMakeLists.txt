@@ -71,6 +71,14 @@ if(OpenCV_FOUND)
     # Stage 3 tool: live detection; detection time, processed fps, detected.jpg.
     add_executable(detect_test src/detect_test.cpp)
     target_link_libraries(detect_test PRIVATE face_detector v4l2_capture ${OpenCV_LIBS})
+
+    # The product program (D-048): Capture, Vision and Control threads; settings from
+    # /etc/facetracker.conf; events and timing through syslog.
+    add_library(vision STATIC src/vision.cpp src/event_log.cpp)
+    target_link_libraries(vision PUBLIC face_detector target_selector controller control_loop
+                          thread_slots ${OpenCV_LIBS})
+    add_executable(facetracker src/main.cpp)
+    target_link_libraries(facetracker PRIVATE vision control_loop v4l2_capture config)
 else()
     message(STATUS "OpenCV not found: skipping the OpenCV programs (they are built for the Pi)")
 endif()
