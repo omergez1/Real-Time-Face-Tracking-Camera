@@ -41,6 +41,15 @@ add_library(thread_slots INTERFACE)
 target_include_directories(thread_slots INTERFACE src)
 target_link_libraries(thread_slots INTERFACE Threads::Threads)
 
+# The Control thread's 20 ms loop (D-047): SCHED_FIFO, clock_nanosleep, PWM writes.
+# Needs root and real PWM, so it is tested on the Pi (control_test), not with unit tests.
+add_library(control_loop STATIC src/control_loop.cpp)
+target_link_libraries(control_loop PUBLIC controller servo_mapping pwm_channel thread_slots)
+
+# Stage 4 tool: run only the control loop; measure its period (FR-12), fake target steps.
+add_executable(control_test src/control_test.cpp)
+target_link_libraries(control_test PRIVATE control_loop config)
+
 # Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
 # but it needs a real camera, so it is tested on the Pi with capture_test.
 add_library(v4l2_capture STATIC src/v4l2_capture.cpp)

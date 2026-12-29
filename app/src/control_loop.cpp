@@ -1,0 +1,137 @@
+#include "control_loop.hpp"
+
+#include <pthread.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <time.h>
+
+#include <cerrno>
+#include <system_error>
+
+namespace {
+
+constexpr std::int64_t kNsPerSecond = 1'000'000'000;
+
+timespec toTimespec(std::int64_t ns) {
+    timespec ts;
+    ts.tv_sec = ns / kNsPerSecond;
+    ts.tv_nsec = ns % kNsPerSecond;
+    return ts;
+}
+
+// Sleep until an ABSOLUTE moment (TIMER_ABSTIME), not "for 20 ms": the time the loop body
+// took is automatically left out, so the ticks don't drift.
+// A signal (Ctrl+C) interrupts the sleep with EINTR; then we simply sleep again until the
+// same moment. clock_nanosleep returns the error number (it doesn't set errno).
+void sleepUntil(std::int64_t wake_ns) {
+    const timespec wake = toTimespec(wake_ns);
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &wake, nullptr) == EINTR) {
+    }
+}
+
+// Switch the calling thread to the real-time policy SCHED_FIFO: it runs before every
+// normal thread and is only preempted by higher real-time priorities.
+void makeRealTime(int priority) {
+    sched_param param{};
+    param.sched_priority = priority;
+    const int err = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+    if (err != 0) {
+        throw std::system_error(err, std::generic_category(),
+                                "pthread_setschedparam(SCHED_FIFO) (run as root?)");
+    }
+}
+
+// Write a pulse only when it changed: holding still costs no system call.
+void writeIfChanged(PwmChannel& pwm, int pulse_us, int& last_pulse_us, ControlStatus& status) {
+    if (pulse_us == last_pulse_us) {
+        return;
+    }
+    if (pwm.setPulseUs(pulse_us)) {
+        last_pulse_us = pulse_us;
+    } else {
+        ++status.write_errors;  // no syslog() here (D-013); Vision sees the count
+    }
+}
+
+}  // namespace
+
+std::int64_t monotonicNowNs() {
+    timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return static_cast<std::int64_t>(now.tv_sec) * kNsPerSecond + now.tv_nsec;
+}
+
+void lockAllMemory() {
+    if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0) {
+        throw std::system_error(errno, std::generic_category(), "mlockall (run as root?)");
+    }
+}
+
+void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmChannel& tilt,
+                    LatestValue<TrackTarget>& targets, LatestValue<ControlStatus>& status_slot,
+                    const std::atomic<bool>& running, std::vector<TickTiming>* timings) {
+    makeRealTime(settings.priority);
+
+    // Angles in degrees: where we want to point (target) and where we are sending the
+    // servo right now (commanded). Both start straight ahead / level.
+    double target_pan = 0.0;
+    double target_tilt = 0.0;
+    double commanded_pan = 0.0;
+    double commanded_tilt = 0.0;
+    int last_pan_pulse = -1;  // -1 = nothing written yet, so the first tick always writes
+    int last_tilt_pulse = -1;
+    bool new_target_applied = false;
+
+    std::uint64_t target_seq = 0;  // the sequence number of the last target we used
+    TrackTarget target;
+    ControlStatus status;
+
+    std::int64_t next_wake_ns = monotonicNowNs();
+    std::int64_t last_wake_ns = next_wake_ns;
+
+    while (running.load()) {
+        // ---- 1. Sleep until the next 20 ms mark ----
+        next_wake_ns += settings.period_ns;
+        sleepUntil(next_wake_ns);
+        const std::int64_t now_ns = monotonicNowNs();
+
+        // ---- 2. Measure (FR-12) ----
+        const std::int64_t wake_late_ns = now_ns - next_wake_ns;
+        status.period_ns = now_ns - last_wake_ns;
+        last_wake_ns = now_ns;
+        if (timings != nullptr && timings->size() < timings->capacity()) {
+            timings->push_back({status.period_ns, wake_late_ns});  // fits: no allocation
+        }
+        // Woke more than a whole period late: skip the missed ticks instead of running
+        // them back to back (D-047). The next tick is on the next future 20 ms mark.
+        if (wake_late_ns >= settings.period_ns) {
+            const std::int64_t missed = wake_late_ns / settings.period_ns;
+            status.overruns += static_cast<std::uint64_t>(missed);
+            next_wake_ns += missed * settings.period_ns;
+        }
+
+        // ---- 3. A NEW face offset? Then correct the target once (D-007) ----
+        if (targets.takeNewer(target_seq, target)) {
+            const AngleCorrection correction = correctionFor(
+                target.offset, settings.image_width, settings.image_height, settings.control);
+            target_pan = clampAngle(settings.pan, target_pan + correction.pan_deg);
+            target_tilt = clampAngle(settings.tilt, target_tilt + correction.tilt_deg);
+            status.based_on_capture_ns = target.capture_ns;
+            new_target_applied = true;
+        }
+
+        // ---- 4. One rate-limited step toward the target, then the pulses ----
+        const double max_step = settings.control.max_step_deg;
+        commanded_pan = stepToward(commanded_pan, target_pan, max_step);
+        commanded_tilt = stepToward(commanded_tilt, target_tilt, max_step);
+        writeIfChanged(pan, pulseForAngle(settings.pan, commanded_pan), last_pan_pulse, status);
+        writeIfChanged(tilt, pulseForAngle(settings.tilt, commanded_tilt), last_tilt_pulse, status);
+
+        // ---- 5. Tell Vision what happened (it writes the log, D-013) ----
+        if (new_target_applied) {
+            status.command_ns = monotonicNowNs();  // first write based on that frame
+            new_target_applied = false;
+        }
+        status_slot.publish(status);
+    }
+}
