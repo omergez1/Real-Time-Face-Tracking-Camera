@@ -31,22 +31,25 @@ std::string optionalMs(bool has_value, double ms) {
 
 // One CSV line per frame (FR-08) on local1 -> /var/log/timing.csv. Columns:
 // frame_seq, capture_ms, detect_ms, faces, dx, dy,
-// cmd_capture_ms, cmd_ms, latency_ms, period_ms, overruns, copy_ms
+// cmd_capture_ms, cmd_ms, latency_ms, period_ms, overruns, copy_ms, target_w, missed
+// (target_w = the target's box width in px, missed = frames without it, D-051)
 // The cmd_* columns come from Control's status: its newest command and the frame
 // that command was based on (usually the previous frame, D-013).
 void logTiming(const CapturedFrame& frame, double detect_ms, std::size_t face_count,
-               const std::optional<PixelOffset>& offset, const ControlStatus& status) {
+               const std::optional<PixelOffset>& offset, const ControlStatus& status,
+               const std::optional<Face>& current, int frames_missed) {
     const bool has_command = status.command_ns != 0;
     const std::string dx = offset ? optionalMs(true, offset->dx) : "";
     const std::string dy = offset ? optionalMs(true, offset->dy) : "";
-    syslog(LOG_LOCAL1 | LOG_INFO, "%u,%.3f,%.3f,%zu,%s,%s,%s,%s,%s,%.3f,%llu,%.3f",
+    syslog(LOG_LOCAL1 | LOG_INFO, "%u,%.3f,%.3f,%zu,%s,%s,%s,%s,%s,%.3f,%llu,%.3f,%s,%d",
            frame.sequence, nsToMs(frame.capture_ns), detect_ms, face_count, dx.c_str(),
            dy.c_str(),
            optionalMs(has_command, nsToMs(status.based_on_capture_ns)).c_str(),
            optionalMs(has_command, nsToMs(status.command_ns)).c_str(),
            optionalMs(has_command, nsToMs(status.command_ns - status.based_on_capture_ns)).c_str(),
            nsToMs(status.period_ns), static_cast<unsigned long long>(status.overruns),
-           frame.copy_ms);
+           frame.copy_ms, optionalMs(current.has_value(), current ? current->width : 0.0).c_str(),
+           frames_missed);
 }
 
 }  // namespace
@@ -61,6 +64,7 @@ void runVision(const VisionSettings& settings, FaceDetector& detector,
     cv::Mat bgr;                   // reused too
     std::optional<Face> current;   // the face we follow (D-041); empty = none
     std::int64_t target_last_seen_ns = 0;
+    int frames_missed = 0;         // frames since the target was last found (D-051)
     std::uint64_t reported_write_errors = 0;
     bool first_frame = true;
 
@@ -89,8 +93,9 @@ void runVision(const VisionSettings& settings, FaceDetector& detector,
 
         // ---- 3. Choose the target and tell Control where it is ----
         std::optional<PixelOffset> offset;
-        const std::optional<Face> selected = selectTarget(faces, current);
+        const std::optional<Face> selected = selectTarget(faces, current, frames_missed);
         if (selected) {
+            frames_missed = 0;
             if (!current) {
                 logEvent(LOG_INFO, "face found (%zu visible)", faces.size());
             }
@@ -103,6 +108,9 @@ void runVision(const VisionSettings& settings, FaceDetector& detector,
             // Stayed loyal for 2 s (D-041); now any face may become the new target (D-048).
             logEvent(LOG_INFO, "face lost for 2 s, waiting for a new face");
             current.reset();
+            frames_missed = 0;
+        } else if (current) {
+            ++frames_missed;  // still loyal: allow a bigger jump next frame (D-051)
         }
         // No new target published = Control holds its position (D-007).
 
@@ -113,6 +121,6 @@ void runVision(const VisionSettings& settings, FaceDetector& detector,
                      static_cast<unsigned long long>(status.write_errors));
             reported_write_errors = status.write_errors;
         }
-        logTiming(frame, detect_ms, faces.size(), offset, status);
+        logTiming(frame, detect_ms, faces.size(), offset, status, current, frames_missed);
     }
 }

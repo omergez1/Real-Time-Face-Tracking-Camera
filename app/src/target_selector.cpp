@@ -1,6 +1,7 @@
 #include "target_selector.hpp"
 
-#include <cmath>  // std::hypot
+#include <algorithm>  // std::min
+#include <cmath>      // std::hypot
 
 namespace {
 
@@ -49,11 +50,19 @@ std::optional<Face> largestFace(const std::vector<Face>& faces)
     return largest;
 }
 
+float allowedJumpInWidths(int frames_missed)
+{
+    const float grown = kMaxTargetJumpInWidths + kJumpGrowthPerMissedFrame * frames_missed;
+    return std::min(grown, kMaxJumpWhileMissingInWidths);
+}
+
 std::optional<Face> selectTarget(const std::vector<Face>& faces,
-                                 const std::optional<Face>& current)
+                                 const std::optional<Face>& current, int frames_missed)
 {
     if (current) {
-        return findSameTarget(faces, *current);  // stay loyal (D-041): no fallback to others
+        // Stay loyal (D-041): no fallback to other faces. D-051: the allowed jump grows
+        // while the target is missing.
+        return findSameTarget(faces, *current, allowedJumpInWidths(frames_missed));
     }
     return largestFace(faces);
 }

@@ -210,9 +210,8 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      slots (`latest_value.hpp` template + `pi_mutex.hpp` with PTHREAD_PRIO_INHERIT, condition variable, D-046).
    - **2026-12-29:** step 4 control loop (`control_loop`, `control_test`, D-047): FR-12 idle p99 20.002 ms, under
      stress-ng p99 20.013 / max 20.078 ms, 0 overruns. Step 5 `facetracker` (main + capture/vision/control, sigwait,
-     syslog, D-048). Live tracking works: 25 fps, latency p99 42–57 ms, frame copy 0.1 ms. Windup bug fixed (D-049);
-     field of view measured (≈56°×41°, 0.09°/px at the centre). **Next:** baseline overshoot run (fix a), fix (b) =
-     commanded angle at capture time (history of ticks, D-050), same run again; then Stage 4 questions + PR, Stage 5.
+     syslog, D-048). Live tracking works: 25 fps, latency p99 42–57 ms, frame copy 0.1 ms. Windup bug fixed (D-049); latency compensation (D-050: overshoots 58 → 1 in the step test, face centred 79 %); target jump limit grows while missing (D-051);
+     field of view measured (≈56°×41°, 0.09°/px at the centre). **Next:** Stage 4 questions + PR, then Stage 5 (Search + state machine).
      Pi IP 192.168.68.115. BusyBox has no `timeout`/`pgrep`: use `cmd & sleep N; kill -INT $(pidof cmd)`.
    - (done) **Start of 2026-12-29 session:** remind Omer to go over `pi_mutex.hpp` and `latest_value.hpp` with
      him, and ask him the two open questions: (1) why `waitNewer` needs the condition `seq_ > last_seq` inside

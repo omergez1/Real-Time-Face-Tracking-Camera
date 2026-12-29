@@ -90,3 +90,25 @@ TEST(TargetSelector, LargestFaceOfEmptyListIsNothing)
 {
     EXPECT_FALSE(largestFace({}).has_value());
 }
+
+// ---- D-051: the allowed jump grows while the target is missing ----
+
+TEST(TargetSelector, AllowedJumpGrowsPerMissedFrameUpToTheCap) {
+    EXPECT_FLOAT_EQ(allowedJumpInWidths(0), 1.5f);
+    EXPECT_FLOAT_EQ(allowedJumpInWidths(1), 2.0f);
+    EXPECT_FLOAT_EQ(allowedJumpInWidths(3), 3.0f);
+    EXPECT_FLOAT_EQ(allowedJumpInWidths(50), 3.0f);  // capped
+}
+
+TEST(TargetSelector, AfterMissedFramesAFartherFaceIsStillTheTarget) {
+    const Face current = faceAt(300, 240, 40);       // 1.5 widths = 60 px
+    const std::vector<Face> faces{faceAt(390, 240, 40)};  // moved 90 px = 2.25 widths
+    EXPECT_FALSE(selectTarget(faces, current, 0).has_value());  // seen last frame: too far
+    EXPECT_TRUE(selectTarget(faces, current, 2).has_value());   // missed 2: 2.5 widths allowed
+}
+
+TEST(TargetSelector, NeighbourBeyondTheCapIsNeverTaken) {
+    const Face current = faceAt(300, 240, 40);       // cap 3 widths = 120 px
+    const std::vector<Face> faces{faceAt(430, 240, 40)};  // 130 px away
+    EXPECT_FALSE(selectTarget(faces, current, 100).has_value());
+}
