@@ -1,6 +1,5 @@
 #include "target_selector.hpp"
 
-#include <algorithm>  // std::min
 #include <cmath>      // std::hypot
 
 namespace {
@@ -52,8 +51,7 @@ std::optional<Face> largestFace(const std::vector<Face>& faces)
 
 float allowedJumpInWidths(int frames_missed)
 {
-    const float grown = kMaxTargetJumpInWidths + kJumpGrowthPerMissedFrame * frames_missed;
-    return std::min(grown, kMaxJumpWhileMissingInWidths);
+    return kMaxTargetJumpInWidths + kJumpGrowthPerMissedFrame * frames_missed;
 }
 
 std::optional<Face> selectTarget(const std::vector<Face>& faces,

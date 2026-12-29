@@ -19,10 +19,11 @@ constexpr float kMaxTargetJumpInWidths = 1.5f;
 
 // While the target is missing (D-051), the allowed jump grows: the person keeps moving
 // during the frames YuNet misses (e.g. motion blur in a fast step). +0.5 width per
-// missed frame, at most 3 widths, so a neighbour standing next to the target
-// (~3 widths away) is still rarely taken by mistake.
+// missed frame, with no cap (D-054): a short miss (a few frames) still only accepts a
+// face near the old position, but after ~1 s any face in the image qualifies (the
+// nearest one first). Holding on longer would only delay the same outcome: after 2 s
+// Search -> Detect takes the largest face anyway.
 constexpr float kJumpGrowthPerMissedFrame = 0.5f;
-constexpr float kMaxJumpWhileMissingInWidths = 3.0f;
 
 // The allowed jump after `frames_missed` frames without the target (0 = seen last frame).
 float allowedJumpInWidths(int frames_missed);

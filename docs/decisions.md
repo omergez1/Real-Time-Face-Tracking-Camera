@@ -472,3 +472,17 @@ Options: (a) enter Lost only after the target is missing for ≥ 0.2 s (5 frames
 Decision: (a)
 Why: The state then means what it says, the log shows only real losses, and the camera's behaviour is unchanged (it holds still for missed frames either way: no command is sent).
 Consequences: `lost_after_ns` = 0.2 s in `StateMachineSettings`; the 2 s FR-07 timeout still counts from the last time the target was seen. 1 new unit test, 1 updated (86 in total).
+
+## D-054: No cap on the target jump limit while the target is missing
+Date: 2026-12-29 · Stage: 5
+Context: In the 90 s Stage 5 run, a lone face (40 px wide, ~2 m) was visible for 1.3 s in Lost
+but rejected in 145 frames: it had moved more than the 3-width cap of D-051 (120 px) from where
+it was last seen. The camera only re-found it through the 2 s timeout and Search.
+Options: (a) remove the cap: +0.5 width per missed frame forever (after ~1 s any face qualifies,
+nearest first)  (b) after 0.5 s in Lost take the largest face  (c) leave it (Search finds it after 2 s)
+Decision: (a)
+Why: loyalty only matters during short misses, and those behave as before (≤ 0.2 s: ≤ 4 widths).
+After a long miss, holding on can't keep the target anyway: 2 s later Search -> Detect takes the
+largest face. (a) keeps "nearest face first", which (b) would lose. One-line change.
+Consequences: if the target leaves and another person is in view, the camera switches to them
+after roughly 1 s instead of 2 s. Tests: 88.
