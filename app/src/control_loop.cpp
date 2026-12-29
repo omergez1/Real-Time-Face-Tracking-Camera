@@ -1,5 +1,7 @@
 #include "control_loop.hpp"
 
+#include "angle_history.hpp"
+
 #include <pthread.h>
 #include <sched.h>
 #include <sys/mman.h>
@@ -85,6 +87,7 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
     std::uint64_t target_seq = 0;  // the sequence number of the last target we used
     TrackTarget target;
     ControlStatus status;
+    AngleHistory history;  // commanded angles of the last 32 ticks (D-050)
 
     std::int64_t next_wake_ns = monotonicNowNs();
     std::int64_t last_wake_ns = next_wake_ns;
@@ -112,8 +115,16 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
 
         // ---- 3. A NEW face offset? Then correct the target once (D-007) ----
         if (targets.takeNewer(target_seq, target)) {
+            // The offset is ~43 ms old: subtract what the camera has moved since that frame
+            // was captured (D-050). Without a history entry that old, use it as it is.
+            double pan_then = commanded_pan;
+            double tilt_then = commanded_tilt;
+            history.anglesAt(target.capture_ns, pan_then, tilt_then);
+            const PixelOffset remaining =
+                remainingOffset(target.offset, commanded_pan - pan_then,
+                                commanded_tilt - tilt_then, settings.control.deg_per_px);
             const AngleCorrection correction = correctionFor(
-                target.offset, settings.image_width, settings.image_height, settings.control);
+                remaining, settings.image_width, settings.image_height, settings.control);
             // Correct from where the camera points NOW, not from the old target (D-049).
             // Adding to the target made it pile up: while the rate-limited camera was still
             // on its way, every new frame added its correction again -> windup, overshoot.
@@ -129,6 +140,7 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
         commanded_tilt = stepToward(commanded_tilt, target_tilt, max_step);
         writeIfChanged(pan, pulseForAngle(settings.pan, commanded_pan), last_pan_pulse, status);
         writeIfChanged(tilt, pulseForAngle(settings.tilt, commanded_tilt), last_tilt_pulse, status);
+        history.record(monotonicNowNs(), commanded_pan, commanded_tilt);  // D-050
 
         // ---- 5. Tell Vision what happened (it writes the log, D-013) ----
         if (new_target_applied) {

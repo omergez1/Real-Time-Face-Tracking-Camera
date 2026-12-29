@@ -38,6 +38,14 @@ AngleCorrection correctionFor(const PixelOffset& offset, int image_width, int im
     return correction;
 }
 
+PixelOffset remainingOffset(const PixelOffset& at_capture, double pan_moved_deg,
+                            double tilt_moved_deg, double deg_per_px) {
+    PixelOffset remaining;
+    remaining.dx = at_capture.dx - pan_moved_deg / deg_per_px;
+    remaining.dy = at_capture.dy + tilt_moved_deg / deg_per_px;  // + : image y points down
+    return remaining;
+}
+
 double stepToward(double current_deg, double target_deg, double max_step_deg) {
     const double remaining = target_deg - current_deg;
     if (std::fabs(remaining) <= max_step_deg) {
