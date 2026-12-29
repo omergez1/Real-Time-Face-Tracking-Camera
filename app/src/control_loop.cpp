@@ -114,8 +114,11 @@ void runControlLoop(const ControlLoopSettings& settings, PwmChannel& pan, PwmCha
         if (targets.takeNewer(target_seq, target)) {
             const AngleCorrection correction = correctionFor(
                 target.offset, settings.image_width, settings.image_height, settings.control);
-            target_pan = clampAngle(settings.pan, target_pan + correction.pan_deg);
-            target_tilt = clampAngle(settings.tilt, target_tilt + correction.tilt_deg);
+            // Correct from where the camera points NOW, not from the old target (D-049).
+            // Adding to the target made it pile up: while the rate-limited camera was still
+            // on its way, every new frame added its correction again -> windup, overshoot.
+            target_pan = clampAngle(settings.pan, commanded_pan + correction.pan_deg);
+            target_tilt = clampAngle(settings.tilt, commanded_tilt + correction.tilt_deg);
             status.based_on_capture_ns = target.capture_ns;
             new_target_applied = true;
         }

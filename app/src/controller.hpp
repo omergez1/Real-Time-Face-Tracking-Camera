@@ -1,7 +1,8 @@
 // Control math for tracking (D-007, D-008, D-009, D-042).
 // Pure functions on plain numbers and Face structs (no threads, no hardware, no OpenCV),
 // so they are unit-tested on the PC. The 20 ms control loop (Stage 4, step 4) uses them:
-//   - on every NEW face offset: target angle += correctionFor(offset)   (P-control)
+//   - on every NEW face offset: target angle = commanded angle + correctionFor(offset)
+//                                (P-control from where the camera points now, D-049)
 //   - on every 20 ms tick:      commanded angle = stepToward(commanded, target)  (rate limit)
 #pragma once
 

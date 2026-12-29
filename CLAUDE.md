@@ -95,7 +95,7 @@ Consequences:
 
 ## 3. Status
 
-**Last updated: 2026-12-28.** Keep this section current at the end of every step, so a new
+**Last updated: 2026-12-29.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
 ### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) in progress (branch `stage4/tracking`)
@@ -148,7 +148,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Development setup (Pi access)
 - Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
   different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
-  `ip addr show wlan0` (last seen `192.168.68.111`, 2026-12-28).
+  `ip addr show wlan0` (last seen `192.168.68.115`, 2026-12-29).
 - Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
 - SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
   that changes the Pi is announced first.
@@ -208,7 +208,13 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
    - Done (PC-tested, 62 tests): step 1 target selection (`target_selector`, D-041); step 2 control math
      (`controller`: offset, hard dead zone per axis, Kp 0.04, `stepToward` 2 deg/tick, D-042); step 3 thread
      slots (`latest_value.hpp` template + `pi_mutex.hpp` with PTHREAD_PRIO_INHERIT, condition variable, D-046).
-   - **Start of next session (2026-12-29):** remind Omer to go over `pi_mutex.hpp` and `latest_value.hpp` with
+   - **2026-12-29:** step 4 control loop (`control_loop`, `control_test`, D-047): FR-12 idle p99 20.002 ms, under
+     stress-ng p99 20.013 / max 20.078 ms, 0 overruns. Step 5 `facetracker` (main + capture/vision/control, sigwait,
+     syslog, D-048). Live tracking works: 25 fps, latency p99 42–57 ms, frame copy 0.1 ms. Windup bug fixed (D-049);
+     field of view measured (≈56°×41°, 0.09°/px at the centre). **Next:** baseline overshoot run (fix a), fix (b) =
+     commanded angle at capture time (history of ticks, D-050), same run again; then Stage 4 questions + PR, Stage 5.
+     Pi IP 192.168.68.115. BusyBox has no `timeout`/`pgrep`: use `cmd & sleep N; kill -INT $(pidof cmd)`.
+   - (done) **Start of 2026-12-29 session:** remind Omer to go over `pi_mutex.hpp` and `latest_value.hpp` with
      him, and ask him the two open questions: (1) why `waitNewer` needs the condition `seq_ > last_seq` inside
      `wait_for` (spurious wake-ups; data may already be there); (2) what goes wrong if `takeNewer` returned the
      value even when `seq_` hadn't changed (the same offset corrected twice → overshoot).
