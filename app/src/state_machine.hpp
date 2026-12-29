@@ -51,6 +51,7 @@ struct StateMachineSettings {
     int image_height = 480;
     std::int64_t settle_ns = 200'000'000;        // FR-03: wait 0.2 s after arriving
     int frames_per_position = 3;                 // analysed frames before moving on
+    std::int64_t lost_after_ns = 200'000'000;    // Track -> Lost only after 0.2 s missing (D-053)
     std::int64_t lost_timeout_ns = 2'000'000'000;  // FR-07: Lost -> Search after 2 s
 };
 

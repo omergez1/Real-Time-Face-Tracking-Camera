@@ -145,10 +145,13 @@ TEST(StateMachine, TheSweepWrapsAroundAfterTheLastPosition) {
 TEST(StateMachine, MissingTargetGoesToLostAndBackToTrack) {
     StateMachine machine = detectingAt1000ms();
     machine.onFrame(frame(1250, {faceAt(320, 240, 60)}, 1, 1000));  // Track
-    FrameOutput out = machine.onFrame(frame(1290, {}, 1, 1000));    // missed
+    FrameOutput out = machine.onFrame(frame(1290, {}, 1, 1000));    // missed 40 ms
+    EXPECT_EQ(machine.state(), TrackerState::Track);  // flicker: still Track (D-053)
+    EXPECT_FALSE(out.command.has_value());            // hold still
+    out = machine.onFrame(frame(1450, {}, 1, 1000));              // missed 200 ms
     EXPECT_EQ(machine.state(), TrackerState::Lost);
-    EXPECT_FALSE(out.command.has_value());  // hold still
-    out = machine.onFrame(frame(1330, {faceAt(325, 240, 60)}, 1, 1000));
+    ASSERT_TRUE(out.event.has_value());
+    out = machine.onFrame(frame(1490, {faceAt(325, 240, 60)}, 1, 1000));
     EXPECT_EQ(machine.state(), TrackerState::Track);
     ASSERT_TRUE(out.event.has_value());
     EXPECT_NE(out.event->find("found again"), std::string::npos);
@@ -173,4 +176,14 @@ TEST(StateMachine, LostForTwoSecondsSearchesFromTheNearestPosition) {
     ASSERT_TRUE(out.command.has_value());
     EXPECT_EQ(out.command->kind, ControlCommand::Kind::GoTo);
     EXPECT_FALSE(machine.target().has_value());  // the old target is forgotten
+}
+
+TEST(StateMachine, ShortMissStaysTrackWithoutAnEvent) {
+    StateMachine machine = detectingAt1000ms();
+    machine.onFrame(frame(1250, {faceAt(320, 240, 60)}, 1, 1000));
+    EXPECT_FALSE(machine.onFrame(frame(1290, {}, 1, 1000)).event.has_value());
+    EXPECT_FALSE(machine.onFrame(frame(1330, {}, 1, 1000)).event.has_value());
+    const FrameOutput out = machine.onFrame(frame(1370, {faceAt(322, 240, 60)}, 1, 1000));
+    EXPECT_EQ(machine.state(), TrackerState::Track);
+    EXPECT_FALSE(out.event.has_value());  // nothing to log: it never was Lost
 }

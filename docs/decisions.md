@@ -464,3 +464,11 @@ Options and decisions:
 - After Lost (2 s): (a) **restart at the position nearest to where the camera points, then continue the snake**  (b) always from position 1. → (a): the person was probably lost nearby.
 Why: as above.
 Consequences: `StateMachine` (pure, 12 unit tests; 85 in total) owns the target memory (D-041/D-051); Vision feeds it once per frame and logs its events (FR-09); the timing log gets a `state` column. Init and Fault stay in `main`. In Detect the largest face is taken (no current target). Faces seen while the camera is still moving are ignored (FR-03). Track ↔ Lost changes are logged each time (can be a few per second when detections flicker).
+
+## D-053: Enter Lost only after the target is missing for 0.2 s (debounce)
+Date: 2026-12-29 · Stage: 5
+Context: First Stage 5 hardware run: Search worked (≈ 0.7 s per position, face found at position 6), but every single missed frame switched Track → Lost → Track: ~60 log lines like "found again after 80 ms" in 60 s. Those are detection flickers of 1–3 frames, not losses; the log became useless for FR-09.
+Options: (a) enter Lost only after the target is missing for ≥ 0.2 s (5 frames); shorter gaps stay Track  (b) keep the states, log Lost only if it lasts > 0.5 s  (c) leave it
+Decision: (a)
+Why: The state then means what it says, the log shows only real losses, and the camera's behaviour is unchanged (it holds still for missed frames either way: no command is sent).
+Consequences: `lost_after_ns` = 0.2 s in `StateMachineSettings`; the 2 s FR-07 timeout still counts from the last time the target was seen. 1 new unit test, 1 updated (86 in total).

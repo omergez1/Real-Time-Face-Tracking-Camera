@@ -172,9 +172,12 @@ FrameOutput StateMachine::onTrackOrLost(const FrameInput& input) {
             nearestPosition(positions_, input.control.pan_deg, input.control.tilt_deg);
         return goToPosition(nearest, "target lost for 2 s");
     }
-    if (state_ == TrackerState::Track) {
+    // A miss of a few frames is detection flicker, not a loss: stay in Track (the camera
+    // holds either way, no command is sent). Only a gap of 0.2 s counts as Lost (D-053).
+    if (state_ == TrackerState::Track &&
+        input.capture_ns - target_last_seen_ns_ >= settings_.lost_after_ns) {
         state_ = TrackerState::Lost;
-        out.event = "Lost: target missing";
+        out.event = "Lost: target missing for 0.2 s";
     }
     return out;
 }
