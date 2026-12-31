@@ -93,11 +93,11 @@ TEST(TargetSelector, LargestFaceOfEmptyListIsNothing)
 
 // ---- D-051: the allowed jump grows while the target is missing ----
 
-TEST(TargetSelector, AllowedJumpGrowsPerMissedFrameUpToTheCap) {
+TEST(TargetSelector, AllowedJumpGrowsPerMissedFrameWithoutCap) {
     EXPECT_FLOAT_EQ(allowedJumpInWidths(0), 1.5f);
     EXPECT_FLOAT_EQ(allowedJumpInWidths(1), 2.0f);
     EXPECT_FLOAT_EQ(allowedJumpInWidths(3), 3.0f);
-    EXPECT_FLOAT_EQ(allowedJumpInWidths(50), 3.0f);  // capped
+    EXPECT_FLOAT_EQ(allowedJumpInWidths(25), 14.0f);  // 1 s missed: no cap (D-054)
 }
 
 TEST(TargetSelector, AfterMissedFramesAFartherFaceIsStillTheTarget) {
@@ -107,8 +107,25 @@ TEST(TargetSelector, AfterMissedFramesAFartherFaceIsStillTheTarget) {
     EXPECT_TRUE(selectTarget(faces, current, 2).has_value());   // missed 2: 2.5 widths allowed
 }
 
-TEST(TargetSelector, NeighbourBeyondTheCapIsNeverTaken) {
-    const Face current = faceAt(300, 240, 40);       // cap 3 widths = 120 px
-    const std::vector<Face> faces{faceAt(430, 240, 40)};  // 130 px away
-    EXPECT_FALSE(selectTarget(faces, current, 100).has_value());
+TEST(TargetSelector, ShortMissStillRejectsAFarFace) {
+    const Face current = faceAt(300, 240, 40);
+    const std::vector<Face> faces{faceAt(430, 240, 40)};  // 130 px = 3.25 widths away
+    EXPECT_FALSE(selectTarget(faces, current, 2).has_value());  // missed 2: 2.5 widths
+}
+
+TEST(TargetSelector, LongMissAcceptsAFarFace) {
+    // The case from the Stage 5 run: a small face (40 px) moved 1.3 s ago, now 250 px away.
+    const Face current = faceAt(300, 240, 40);
+    const std::vector<Face> faces{faceAt(550, 240, 40)};
+    EXPECT_FALSE(selectTarget(faces, current, 5).has_value());   // 4 widths = 160 px
+    EXPECT_TRUE(selectTarget(faces, current, 25).has_value());   // 14 widths = 560 px
+}
+
+TEST(TargetSelector, LongMissStillPrefersTheNearestFace) {
+    const Face current = faceAt(300, 240, 40);
+    const Face near = faceAt(400, 240, 30);   // smaller but nearer
+    const Face far = faceAt(100, 240, 80);    // bigger but farther
+    const auto chosen = selectTarget({far, near}, current, 25);
+    ASSERT_TRUE(chosen.has_value());
+    EXPECT_FLOAT_EQ(chosen->x, near.x);
 }

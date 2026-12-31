@@ -452,3 +452,37 @@ Options: (a) the allowed jump grows with the number of frames the target has bee
 Decision: (a): 1.5 widths + 0.5 width per missed frame, at most 3 widths.
 Why: (b) breaks FR-05: with two people in view, a one-frame miss of the target would switch to the other person at once (Omer's point). (c) still freezes and switches people more easily. (a) stays strict while the target is seen every frame and only widens while it is missing; the cap keeps a neighbour (~3 widths away, shoulder to shoulder) from being taken in most cases.
 Consequences: `allowedJumpInWidths(frames_missed)`; Vision counts missed frames. Shoulder-to-shoulder people with the target missing for 3+ frames can still be confused (no identity recognition, D-011). 0.5 and 3 are starting values to check in tests. The timing log gets two more columns, `target_w` (the target's box width, px) and `missed`, so a freeze can be explained from the data. 3 more unit tests (73 in total). Run 6 (two people in view on purpose, 45 s): at the start it took the larger face; when that face disappeared it stayed loyal for 2 s instead of jumping to the other person (FR-05 as designed); the target was found again 38 times after 1+ missed frames (growth working). The remaining losses were frames where YuNet found no face at all (fast moves, turning, very close), a detection limit, not selection.
+
+## D-052: Search and the state machine: one command slot (Track/GoTo), arrival + timed settle, positions from the limits and the field of view
+Date: 2026-12-29 · Stage: 5
+Context: Stage 5 adds Search (FR-02, NFR-02), settling before analysis (FR-03) and Lost → Search after 2 s (FR-07). Vision decides, Control executes (§7). Open: how Vision sends "go to angle X", how it knows the camera has arrived and settled, where the 8 positions come from, how many frames to analyse per position, where to restart the sweep.
+Options and decisions:
+- Commands: (a) **one slot with two kinds, `Track{offset, capture_ns}` and `GoTo{pan, tilt, id}`**  (b) two slots. → (a): one sequence number, the newest command always wins; a search move can't race a stale track offset.
+- Arrival and settle: Control reports `arrived_goto_id` and `arrived_ns` when both axes reach a GoTo; Vision analyses only frames **captured** at least **0.2 s after `arrived_ns`** (timestamps, so the analysed photo is really taken after the camera stopped).
+- Positions: (a) **computed from the calibrated limits and the measured field of view (56° × 41°, D-049)**, spread evenly so the views cover the whole range  (b) a fixed list in the config. → (a): a customer who changes the limits gets a matching sweep. Our calibration gives pan −57, −19, +19, +57° and tilt −9.5, +24.5°, in **snake order** (row 1 left → right, row 2 right → left).
+- Frames per position: (a) 1  (b) **up to 3** (~0.12 s); a face in any → Track. → (b): one missed detection doesn't skip a person. Estimated ≈ 0.4 s move + 0.2 s settle + 0.12 s ≈ 0.7 s per position, ≈ 6 s per sweep (NFR-02 ≤ 10 s, to be measured).
+- After Lost (2 s): (a) **restart at the position nearest to where the camera points, then continue the snake**  (b) always from position 1. → (a): the person was probably lost nearby.
+Why: as above.
+Consequences: `StateMachine` (pure, 12 unit tests; 85 in total) owns the target memory (D-041/D-051); Vision feeds it once per frame and logs its events (FR-09); the timing log gets a `state` column. Init and Fault stay in `main`. In Detect the largest face is taken (no current target). Faces seen while the camera is still moving are ignored (FR-03). Track ↔ Lost changes are logged each time (can be a few per second when detections flicker).
+
+## D-053: Enter Lost only after the target is missing for 0.2 s (debounce)
+Date: 2026-12-29 · Stage: 5
+Context: First Stage 5 hardware run: Search worked (≈ 0.7 s per position, face found at position 6), but every single missed frame switched Track → Lost → Track: ~60 log lines like "found again after 80 ms" in 60 s. Those are detection flickers of 1–3 frames, not losses; the log became useless for FR-09.
+Options: (a) enter Lost only after the target is missing for ≥ 0.2 s (5 frames); shorter gaps stay Track  (b) keep the states, log Lost only if it lasts > 0.5 s  (c) leave it
+Decision: (a)
+Why: The state then means what it says, the log shows only real losses, and the camera's behaviour is unchanged (it holds still for missed frames either way: no command is sent).
+Consequences: `lost_after_ns` = 0.2 s in `StateMachineSettings`; the 2 s FR-07 timeout still counts from the last time the target was seen. 1 new unit test, 1 updated (86 in total).
+
+## D-054: No cap on the target jump limit while the target is missing
+Date: 2026-12-29 · Stage: 5
+Context: In the 90 s Stage 5 run, a lone face (40 px wide, ~2 m) was visible for 1.3 s in Lost
+but rejected in 145 frames: it had moved more than the 3-width cap of D-051 (120 px) from where
+it was last seen. The camera only re-found it through the 2 s timeout and Search.
+Options: (a) remove the cap: +0.5 width per missed frame forever (after ~1 s any face qualifies,
+nearest first)  (b) after 0.5 s in Lost take the largest face  (c) leave it (Search finds it after 2 s)
+Decision: (a)
+Why: loyalty only matters during short misses, and those behave as before (≤ 0.2 s: ≤ 4 widths).
+After a long miss, holding on can't keep the target anyway: 2 s later Search -> Detect takes the
+largest face. (a) keeps "nearest face first", which (b) would lose. One-line change.
+Consequences: if the target leaves and another person is in view, the camera switches to them
+after roughly 1 s instead of 2 s. Tests: 88.

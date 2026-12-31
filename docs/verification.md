@@ -1,0 +1,149 @@
+# Verification (system tests)
+
+Each requirement from CLAUDE.md section 5, how it was checked, and the result.
+Methods (V-model): **T** = Test (measured), **D** = Demonstration (shown working), **I** = Inspection
+(code, logs or configuration read).
+
+Timing requirements are judged on **p99** (max is reported too): Linux is soft real-time.
+
+**Round 1** (2026-12-31): development build (cross-compiled, copied to the Pi, started over SSH).
+**Round 2** (Stage 7): the same tests repeated on the final image (Buildroot package, started at boot).
+
+## Summary
+
+| ID | Requirement | Method | Round 1 result | Pass |
+|---|---|---|---|---|
+| FR-12 | Control loop every 20 ms | T | p99 20.014 ms, max 20.127 ms, 0 overruns in 10 min under full CPU load | ✅ |
+| FR-02 | Sweep the calibrated range | I | Positions pan ±19/±57°, tilt −9.5/+24.5° with a 56°×41° view cover pan −85…+85°, tilt −30…+45° (the calibrated limits) | ✅ |
+| FR-03 | Settle before analysing a search frame | I + T | Code: frames captured before "arrived + 0.2 s" are ignored; log: ~0.7 s per position | ✅ |
+| FR-05 | Largest face, then stay on the same target | T (unit) + D | Unit tests pass (largest, loyalty, jump limit); live two-person test **pending** (see below) | ⏳ |
+| FR-06 | Keep the face centred | D | Target found in 1430/1430 tracking frames; inside the dead zone 80 % of the time while walking | ✅ |
+| FR-08 | Per-frame timing via syslog | I | `/var/log/timing.csv`, one CSV line per frame (1502 lines in 60 s) | ✅ |
+| FR-10 | ≥ 10 frames/s in Track | T | 25.0 frames/s (every camera frame), worst second 24 | ✅ |
+| FR-11 | Command ≤ 150 ms after capture | T | p99 44.5 ms, max 44.8 ms | ✅ |
+| FR-12 | Control loop every 20 ms (in the real program) | T | p99 19.999 ms, max 20.019 ms, 0 overruns while tracking | ✅ |
+| FR-07 | Search after 2 s without a face | T | Lost → Search 2.0 s after the last sighting (several runs) | ✅ |
+| FR-09 | State changes and errors via syslog | I | Every Search/Detect/Track/Lost change in `/var/log/tracker.log`; errors: see the fault tests | ✅ |
+| NFR-01 | Frontal face at 0.5–2 m | T | Found in every frame at ~0.5 m (114–159 px) and in every sampled frame from ~1.2 m to 3.5 m (backlit) | ✅ |
+| NFR-02 | One full sweep ≤ 10 s | T | 5.7 s for all 8 positions (syslog timestamps) | ✅ |
+| NFR-03 | Running ≤ 30 s after power-on | T | Only on the final image (round 2) | ⏳ |
+
+## Test details
+
+### FR-12: control-loop period under load
+- Setup: `stress-ng --cpu 4 --timeout 610s` (all 4 cores at 100 %), then `control_test 600 hold`
+  (the real `runControlLoop()`, SCHED_FIFO 80, `mlockall`, `clock_nanosleep` TIMER_ABSTIME).
+  Every tick's period is recorded.
+- Result: 30 005 ticks, 0 overruns, 0 PWM write errors.
+  Period min 19.881, avg 20.000, **p99 20.014**, max 20.127 ms.
+  Wake-up delay avg 5 µs, p99 21 µs, max 139 µs.
+
+### NFR-01: detection distance
+- Setup: the camera held still at pan 0°/tilt 0°; `detect_test 320 1500 0.8` (YuNet at 320×240,
+  threshold 0.8, as in the product); Omer (own face, looking at the camera) at steps of increasing
+  distance, ~10 s each. The farthest point was 3.5 m (Omer), in front of a bright window. `stress-ng` was still running for the
+  first part, so the detection *times* of this run are not used (see FR-10/11).
+- Result: a face in 700 of the first ~710 processed frames (all sampled frames while Omer was in view).
+
+| Approx. distance | Face width (in 640×480) | Score |
+|---|---|---|
+| ~1.2 m | 80–89 px | 0.87–0.91 |
+| ~1.5 m | 64–66 px | 0.89–0.90 |
+| ~2.3 m | 43 px | 0.85–0.87 |
+| ~2.8 m | 34–37 px | 0.86–0.89 |
+| **3.5 m** (measured), backlit by a window | 27–30 px | 0.85–0.88 |
+
+Distances other than 3.5 m are estimated from the face width (width ∝ 1/distance, scaled to the
+3.5 m point), so they are approximate.
+
+### FR-06, FR-08, FR-10, FR-11, FR-12: 60 s of live tracking
+- Setup: `facetracker` (no extra load); Omer ~0.5 m from the camera for ~20 s, then walking slowly
+  from side to side at ~1.5–3 m, crouching once, standing still at the end. Analysed from `timing.csv`.
+- Result: 1430 frames in Track over 57.2 s = 25.0 frames/s; target found in all of them.
+  Latency (capture → servo command, 1429 commands): avg 42.1, p99 44.5, max 44.8 ms.
+  Detection avg 9.2, p99 9.7 ms. Control period p99 19.999, max 20.019 ms, 0 overruns.
+  Face inside the dead zone (±64/±48 px) in 80 % of the frames. Face width 114–159 px at ~0.5 m,
+  36–55 px at the far end of the walk.
+- Where the latency goes: ~24 ms USB transfer of the frame, ~9 ms detection, 0–20 ms waiting for the
+  next control tick.
+
+### FR-05 / FR-07: re-finding a target after a short miss (D-054 check)
+- Setup: `facetracker` 60 s; Omer hides his face ~1 s and takes one step sideways, several times.
+- Result: re-found after 0.9–1.5 s with jumps of up to 5.0 face widths (refused before D-054);
+  0 frames with a visible face refused; with no face for 2 s, Lost → Search exactly 2.0 s after the
+  last sighting.
+
+### NFR-02, FR-02, FR-03, FR-07: search (from the D-054 runs' syslog)
+- Sweep: position 1 at 00:12:20.075, position 1 again at 00:12:25.755 → **5.7 s** for 8 positions
+  (~0.71 s each: move, 0.2 s settle, 3 analysed frames).
+- Lost → Search: Lost at 00:16:22.498 (0.2 s after the last sighting), Search at 00:16:24.298 → 2.0 s.
+- Search starts again from the position nearest to where the camera is ("Search: position 7/8
+  (target lost for 2 s)").
+
+### FR-05: several faces
+- Unit tests (`test_target_selector`): the largest face is chosen without a target; with a target the
+  nearest face within the jump limit is kept, even when a bigger face is visible; the limit grows
+  while the target is missing (D-051, D-054).
+- 2026-12-29 run 6 (before D-051/D-054): with a second person in view the camera stayed on Omer, and
+  followed the other person only after he stepped in front of Omer (Omer's face hidden).
+- 2026-12-31: a face photo on a phone screen as the second face was **never detected** (always
+  1 face). A phone face is ~3–4 cm wide: at 1.5 m that is ~15 px in the image, ~7 px in YuNet's
+  320×240 input, far below the ~27 px smallest face seen working; closer, glare likely stopped it.
+- Pending: the live test with a second person.
+
+### Faults and shutdown (Fault state, FR-09)
+Expected for every fault: a `LOG_ERR` line in `/var/log/tracker.log` (and on stderr), exit code 1,
+PWM disabled. An init fault must happen before the PWM is opened, so the servos never move.
+
+| Test | Result | Exit | PWM after | Pass |
+|---|---|---|---|---|
+| 7c: model file missing | `fault during init: OpenCV(4.13.0) …: Can't read ONNX file: /root/no_such_model.onnx` | 1 | 0 0 | ✅ |
+| 7d-1: `pan.max_angle_deg = abc` | `fault during init: /etc/facetracker.conf: line 17: 'abc' is not a number` | 1 | 0 0 | ✅ |
+| 7d-2: `pan.max_angle_deg = 120` (pulse beyond the servo's range) | `fault during init: …: pan: angle limits must be within -90 ... 90` | 1 | 0 0 | ✅ |
+| 7a: `kill -TERM` while tracking (how the init script stops it) | `stopped by signal 15 (Terminated)` | 0 | 0 0 | ✅ |
+| 7a: `kill -HUP` while tracking (an SSH session dropping) | `stopped by signal 1 (Hangup)` | 0 | 0 0 | ✅ |
+| 7b: camera USB cable pulled while tracking | Kernel: `uvcvideo … Failed to resubmit video URB (-19)` (ENODEV); program at once: `fault: capture: camera: VIDIOC_DQBUF: No such device` | 1 | 0 0 | ✅ |
+
+7b: plugged back in, the kernel re-enumerated the camera and devtmpfs created `/dev/video0` and
+`/dev/video1` again by itself (~1–3 s). The program does not restart by itself: that is a Stage 6
+decision (init script restart loop or inittab `respawn`).
+
+The config file was backed up and restored after 7d (same md5 before and after).
+Small improvement for later: 7c shows OpenCV's own message (with the build machine's path); a check
+that the file exists before loading would give a clearer "model file not found".
+
+## Known limitations
+
+### Loss of the servo power supply is not detected
+- Why: the servos are open-loop from the Pi's side. We write a pulse width, nothing comes back; the
+  PWM pin works the same with or without the 5 V supply. "Arrived" in Search is the *commanded* angle
+  reaching its target, not a measured position.
+- Test 7e (2026-12-31): servo power unplugged at the supply while tracking. **No error or warning was
+  logged.** The camera froze, Omer's face left the image → Lost → Search after 2 s; the search then
+  "visited" all 8 positions three times (22 s) without the camera moving, because "arrived" only means
+  the command reached its target. Stopped with SIGTERM: exit 0, PWM off. In a second run the power was plugged back
+  in: the servos jumped straight to the current search position (Omer was out of view, so Vision was
+  searching), as expected.
+- Effect (expected): while the face is off-centre, the commanded angle
+  walks to a calibrated limit; when the power returns, each servo jumps at full speed to the commanded
+  angle (inside the limits, so no end stop).
+- Planned fix: a voltage divider from the 5 V servo rail to a GPIO (e.g. 10 kΩ / 15 kΩ → 3.0 V; the
+  15 kΩ also pulls the pin to 0 V when the supply is gone, so it never floats). Read the pin through
+  the GPIO character device every control tick, with debouncing (the 470 µF capacitor makes the rail
+  fall over ~80 ms through the servos, passing the undefined zone between ~0.8 and ~2 V). On loss:
+  `LOG_WARNING`, freeze the commanded angle; on return: only a small move back, then Search.
+  Measuring the voltage itself (brown-outs) would need an ADC, e.g. an ADS1115 on I2C.
+
+### Pan swings after a large first correction (known issue, to analyse after the submission)
+- Seen: right after "Track: face found" with the face ~207 px (~19°) off-centre, the pan swung about
+  2.5 times (−207 → +132 → −121 → +144 → −89 px) over ~2 s, then settled at −10 px. Smaller swings
+  appear after some re-finds (e.g. −129 → +54 px). Normal tracking (small errors) does not swing:
+  80 % of the frames inside the dead zone in the 60 s walking run.
+- Likely cause: latency compensation (D-050) assumes the camera was at the *commanded* angle when the
+  frame was captured, but the servo lags its command. During a fast move (100°/s at the rate limit)
+  the face looks further off-centre than it is, so every frame adds too much correction
+  (error ≈ speed × lag; ~6° at 60 ms). The frame timestamp (start of frame, ~20 ms before the face rows
+  are read) works the other way, so the net lag is unknown.
+- How to analyse: log the commanded pan angle per frame; with a still face, find the lag L for which
+  commanded(t − L) + dx × 0.09°/px stays constant; then look up the angle history at capture − L.
+  Other options: a lower Kp for large errors, or a smaller rate limit.

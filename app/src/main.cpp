@@ -15,6 +15,7 @@
 #include "face_detector.hpp"
 #include "latest_value.hpp"
 #include "pwm_channel.hpp"
+#include "state_machine.hpp"
 #include "v4l2_capture.hpp"
 #include "vision.hpp"
 
@@ -135,9 +136,12 @@ int main(int argc, char* argv[]) {
         control_settings.pan = config.pan;
         control_settings.tilt = config.tilt;
         VisionSettings vision_settings;
+        // Search positions from the calibrated limits and the camera's field of view (D-052).
+        StateMachine state_machine(searchPositions(config.pan, config.tilt),
+                                   StateMachineSettings{});
 
         LatestValue<CapturedFrame> frames;
-        LatestValue<TrackTarget> targets;
+        LatestValue<ControlCommand> commands;
         LatestValue<ControlStatus> status;
         std::atomic<bool> running{true};
 
@@ -147,13 +151,13 @@ int main(int argc, char* argv[]) {
 
         // ---- Run ----
         std::thread control = startThread("control", [&] {
-            runControlLoop(control_settings, pan, tilt, targets, status, running);
+            runControlLoop(control_settings, pan, tilt, commands, status, running);
         });
         std::thread capture = startThread("capture", [&] {
             runCapture(camera, frames, running);
         });
         std::thread vision = startThread("vision", [&] {
-            runVision(vision_settings, detector, frames, targets, status, running);
+            runVision(vision_settings, detector, state_machine, frames, commands, status, running);
         });
 
         int signal_number = 0;

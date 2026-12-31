@@ -95,10 +95,10 @@ Consequences:
 
 ## 3. Status
 
-**Last updated: 2026-12-29.** Keep this section current at the end of every step, so a new
+**Last updated: 2026-12-31.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) in progress (branch `stage4/tracking`)
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) DONE ✅, Stage 5 (Search) in progress (branch `stage5/search`)
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -148,7 +148,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Development setup (Pi access)
 - Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
   different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
-  `ip addr show wlan0` (last seen `192.168.68.115`, 2026-12-29).
+  `ip addr show wlan0` (last seen `192.168.68.113`, 2026-12-31).
 - Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
 - SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
   that changes the Pi is announced first.
@@ -211,8 +211,8 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
    - **2026-12-29:** step 4 control loop (`control_loop`, `control_test`, D-047): FR-12 idle p99 20.002 ms, under
      stress-ng p99 20.013 / max 20.078 ms, 0 overruns. Step 5 `facetracker` (main + capture/vision/control, sigwait,
      syslog, D-048). Live tracking works: 25 fps, latency p99 42–57 ms, frame copy 0.1 ms. Windup bug fixed (D-049); latency compensation (D-050: overshoots 58 → 1 in the step test, face centred 79 %); target jump limit grows while missing (D-051);
-     field of view measured (≈56°×41°, 0.09°/px at the centre). **Next:** Stage 4 questions + PR, then Stage 5 (Search + state machine).
-     Pi IP 192.168.68.115. BusyBox has no `timeout`/`pgrep`: use `cmd & sleep N; kill -INT $(pidof cmd)`.
+     field of view measured (≈56°×41°, 0.09°/px at the centre). Stage 4 merged (PR #10).
+     BusyBox has no `timeout`/`pgrep`: use `cmd & sleep N; kill -INT $(pidof cmd)`.
    - (done) **Start of 2026-12-29 session:** remind Omer to go over `pi_mutex.hpp` and `latest_value.hpp` with
      him, and ask him the two open questions: (1) why `waitNewer` needs the condition `seq_ > last_seq` inside
      `wait_for` (spurious wake-ups; data may already be there); (2) what goes wrong if `takeNewer` returned the
@@ -222,7 +222,23 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      SIGHUP, basic syslog); step 6 live tracking test on the Pi + rough Kp check; if time: minimal Search/state machine.
    - Plan 30/12: Buildroot app package + `S90facetracker`, one rebuild (with nano), tests and measurements
      (FR-10/11/12), bug fixes, READMEs, the patch (D-043). Then PR.
-4. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
+4. **Stage 5 (search + state machine), branch `stage5/search` (2026-12-29):**
+   - Done: state machine Search/Detect/Track/Lost with GoTo/Track commands (D-052), Lost debounce 0.2 s
+     (D-053), no cap on the target jump limit while missing (D-054, 88 tests; live check 2026-12-31: re-finds
+     at 4.0 and 5.0 widths, 0 visible faces refused). 90 s run: full sweep 5.7 s (NFR-02), Lost -> Search
+     exactly 2 s after the last sighting (FR-07), latency p99 46.7 ms, PWM off at the end.
+   - All commits pushed (branch `stage5/search` on GitHub). PR + Stage 5 questions after today's tests.
+   - **2026-12-31 (submission day):** tuning moved to after the submission. Today: all system tests on the
+     development build (results in `docs/verification.md`), then Stage 6 build. (done) live check of D-054: start `facetracker` for 60 s, Omer
+     steps out of view and comes back ~1 m to the side; expect re-acquire within ~1 s instead of 2 s.
+     Then commit D-054, push, Stage 5 questions, PR.
+   - **Agreed plan after that:** (2) move tuning parameters (Kp, dead zone, search timings) into
+     `/etc/facetracker.conf`; harder tests (two people crossing, fast motion, backlight, near/far) and
+     tuning with before/after numbers from timing.csv; a trial run of every formal measurement.
+     (3) Stage 6: Buildroot package + `S90facetracker` + nano, one rebuild; top-down code walkthrough
+     (main -> capture -> vision + state machine -> control) during the build. (4) Stage 7: official
+     measurements repeated on the final image + verification table. (5) READMEs, patch (D-043), slides.
+5. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
    BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
 5. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
