@@ -38,7 +38,7 @@ USB webcam ─► uvcvideo/V4L2 ─► [Capture thread] ─frame─► [Vision t
 | Requirement | Result |
 |---|---|
 | ≥ 10 frames/s while tracking (FR-10) | 25 fps (every camera frame) |
-| Servo command ≤ 150 ms after capture (FR-11) | p99 44.5 ms |
+| Servo command ≤ 150 ms after capture (FR-11) | p99 58.3 ms on the final image |
 | Control loop every 20 ms (FR-12) | p99 20.014 ms, 0 overruns in 10 min with all 4 cores at 100 % |
 | Face detected at 0.5–2 m (NFR-01) | from ~0.5 m to 3.5 m, also against a bright window |
 | Full search sweep ≤ 10 s (NFR-02) | 5.7 s |
@@ -95,7 +95,7 @@ sudo dd if=rpi-buildroot-2026.08/output/images/sdcard.img of=/dev/sdX bs=4M conv
 |---|---|---|
 | `app/` | the C++ program, the test tools, the unit tests, the YuNet model | [app/README.md](app/README.md) |
 | `br2-external/` | everything we added to Buildroot: defconfig, app package, start script, rootfs overlay, `config.txt` | [br2-external/README.md](br2-external/README.md) |
-| `docs/` | decision log (D-001…D-059) and verification results | [docs/README.md](docs/README.md) |
+| `docs/` | decision log (D-001…D-060) and verification results | [docs/README.md](docs/README.md) |
 | `rpi-buildroot-2026.08/` | the course's Buildroot tree (only configuration changes) | |
 | `Makefile` | entry point: `make` builds the image | |
 

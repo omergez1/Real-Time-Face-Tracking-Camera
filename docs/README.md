@@ -2,7 +2,7 @@
 
 | File | What |
 |---|---|
-| [decisions.md](decisions.md) | **The decision log**: every real design decision (D-001 … D-059), written when it was made. Each entry has the context, the options, the decision, why, and the consequences. |
+| [decisions.md](decisions.md) | **The decision log**: every real design decision (D-001 … D-060), written when it was made. Each entry has the context, the options, the decision, why, and the consequences. |
 | [verification.md](verification.md) | **System test results** against every requirement (FR-01…FR-12, NFR-01…NFR-03): method, setup, measured numbers, pass/fail, and the known limitations. |
 
 ## How to read the decision log
