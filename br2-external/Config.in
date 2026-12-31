@@ -1,2 +1,4 @@
 # Sourced by Buildroot's menuconfig (shown under "External options").
-# Our own packages' Config.in files will be sourced from here (Phase C: face-tracker app).
+# Our own packages' Config.in files are sourced from here.
+
+source "$BR2_EXTERNAL_FACETRACKER_PATH/package/face-tracker/Config.in"
