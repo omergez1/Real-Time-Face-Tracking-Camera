@@ -13,20 +13,20 @@ Timing requirements are judged on **p99** (max is reported too): Linux is soft r
 
 | ID | Requirement | Method | Round 1 result | Pass |
 |---|---|---|---|---|
-| FR-12 | Control loop every 20 ms | T | p99 20.014 ms, max 20.127 ms, 0 overruns in 10 min under full CPU load | ✅ |
+| FR-12 | Control loop every 20 ms | T | p99 20.014 ms, max 20.127 ms, 0 overruns in 10 min under full CPU load; **round 2 (final image): p99 20.011, max 20.083 ms, 0 overruns** | ✅ |
 | FR-02 | Sweep the calibrated range | I | Positions pan ±19/±57°, tilt −9.5/+24.5° with a 56°×41° view cover pan −85…+85°, tilt −30…+45° (the calibrated limits) | ✅ |
 | FR-03 | Settle before analysing a search frame | I + T | Code: frames captured before "arrived + 0.2 s" are ignored; log: ~0.7 s per position | ✅ |
 | FR-05 | Largest face, then stay on the same target | T (unit) + D | Unit tests pass (largest, loyalty, jump limit); live two-person test **pending** (see below) | ⏳ |
 | FR-06 | Keep the face centred | D | Target found in 1430/1430 tracking frames; inside the dead zone 80 % of the time while walking | ✅ |
 | FR-08 | Per-frame timing via syslog | I | `/var/log/timing.csv`, one CSV line per frame (1502 lines in 60 s) | ✅ |
-| FR-10 | ≥ 10 frames/s in Track | T | 25.0 frames/s (every camera frame), worst second 24 | ✅ |
-| FR-11 | Command ≤ 150 ms after capture | T | p99 44.5 ms, max 44.8 ms | ✅ |
+| FR-10 | ≥ 10 frames/s in Track | T | 25.0 frames/s (every camera frame), worst second 24; round 2: 25.0 | ✅ |
+| FR-11 | Command ≤ 150 ms after capture | T | p99 44.5 ms, max 44.8 ms; round 2: p99 58.3, max 58.8 ms | ✅ |
 | FR-12 | Control loop every 20 ms (in the real program) | T | p99 19.999 ms, max 20.019 ms, 0 overruns while tracking | ✅ |
 | FR-07 | Search after 2 s without a face | T | Lost → Search 2.0 s after the last sighting (several runs) | ✅ |
 | FR-09 | State changes and errors via syslog | I | Every Search/Detect/Track/Lost change in `/var/log/tracker.log`; errors: see the fault tests | ✅ |
 | NFR-01 | Frontal face at 0.5–2 m | T | Found in every frame at ~0.5 m (114–159 px) and in every sampled frame from ~1.2 m to 3.5 m (backlit) | ✅ |
 | NFR-02 | One full sweep ≤ 10 s | T | 5.7 s for all 8 positions (syslog timestamps) | ✅ |
-| NFR-03 | Running ≤ 30 s after power-on | T | Only on the final image (round 2) | ⏳ |
+| NFR-03 | Running ≤ 30 s after power-on | T | Final image: first camera move 23.0–23.2 s after power-on (log + stopwatch, 2 boots) | ✅ |
 
 ## Test details
 
@@ -37,6 +37,9 @@ Timing requirements are judged on **p99** (max is reported too): Linux is soft r
 - Result: 30 005 ticks, 0 overruns, 0 PWM write errors.
   Period min 19.881, avg 20.000, **p99 20.014**, max 20.127 ms.
   Wake-up delay avg 5 µs, p99 21 µs, max 139 µs.
+- Round 2 (final image, `/usr/bin/control_test` built by Buildroot, tracker stopped with
+  `S90facetracker stop`): 30 002 ticks, 0 overruns, 0 PWM write errors. Period min 19.918, avg 20.000,
+  **p99 20.011**, max 20.083 ms. Wake-up delay avg 5 µs, p99 16 µs, max 87 µs.
 
 ### NFR-01: detection distance
 - Setup: the camera held still at pan 0°/tilt 0°; `detect_test 320 1500 0.8` (YuNet at 320×240,
@@ -66,6 +69,14 @@ Distances other than 3.5 m are estimated from the face width (width ∝ 1/distan
   36–55 px at the far end of the walk.
 - Where the latency goes: ~24 ms USB transfer of the frame, ~9 ms detection, 0–20 ms waiting for the
   next control tick.
+
+- Round 2 (final image, started with `/etc/init.d/S90facetracker start`, 60 s): 1439 frames in
+  Track/Lost over 57.5 s = 25.0 frames/s; target found in 97 %. Latency avg 39.8, **p99 58.3**, max 58.8 ms.
+  Detection avg 9.2, p99 11.0 ms. Control period p99 20.025, max 20.042 ms, 0 overruns.
+- Why the latency spread differs between runs: frames come every 40 ms and Control ticks every 20 ms,
+  both on steady clocks, so within one run each frame waits about the same time (0–20 ms) for the next
+  tick. That phase is set by chance at start-up: round 1 had short waits (narrow, 42–45 ms), round 2 a
+  wider spread (up to 58 ms). Both are far below 150 ms.
 
 ### FR-05 / FR-07: re-finding a target after a short miss (D-054 check)
 - Setup: `facetracker` 60 s; Omer hides his face ~1 s and takes one step sideways, several times.
@@ -147,3 +158,23 @@ that the file exists before loading would give a clearer "model file not found".
 - How to analyse: log the commanded pan angle per frame; with a still face, find the lag L for which
   commanded(t − L) + dx × 0.09°/px stays constant; then look up the angle history at capture − L.
   Other options: a lower Kp for large errors, or a smaller rate limit.
+
+### NFR-03: power-on → running (final image, 2026-12-31)
+- Setup: the final image (Buildroot package + `S90facetracker`, D-055…D-058), SD card already flashed.
+  Power cable pulled and plugged back in; Omer timed it with a stopwatch up to the camera's first move.
+- Clock: the Pi 5's RTC (`rpi-rtc`, no battery) starts at 0 when power arrives, and the kernel sets the
+  system clock from it at boot. So syslog timestamps are seconds since power-on (±1 s, the RTC counts
+  whole seconds); the kernel's own clock (dmesg) starts ~11 s later.
+
+| Since power-on | Boot 1 (no Wi-Fi config) | Boot 2 (Wi-Fi configured) |
+|---|---|---|
+| Kernel starts (RTC read at kernel time 0.22 s) | ~11 s | ~11 s |
+| `Run /sbin/init` | ~13.6 s | ~13.9 s |
+| Camera driver ready (`Found UVC … webcam`) | ~13.9 s | ~14.2 s |
+| **`facetracker: started` / first search move** | **23.15 s** | **23.04 s** |
+| Stopwatch (power plug → first move) | – | **~23 s** |
+
+- Where the time goes: ~11 s Pi 5 firmware/bootloader (before Linux, not part of our image), ~2.6–2.9 s
+  kernel, ~9 s init scripts (mostly the Wi-Fi driver/firmware and the network script), < 1 s our Init.
+- Possible improvement (not needed): start `S90facetracker` before the network scripts (e.g. `S30`); the
+  camera doesn't need the network.

@@ -1,0 +1,19 @@
+config BR2_PACKAGE_FACE_TRACKER
+	bool "face-tracker"
+	depends on BR2_INSTALL_LIBSTDCPP # C++17 program
+	depends on BR2_TOOLCHAIN_HAS_THREADS # Capture, Vision and Control threads
+	depends on BR2_PACKAGE_OPENCV4 # YuNet face detection
+	select BR2_PACKAGE_OPENCV4_LIB_IMGPROC # YUYV -> BGR, resize
+	select BR2_PACKAGE_OPENCV4_LIB_IMGCODECS # JPEG output of the test tools
+	select BR2_PACKAGE_OPENCV4_LIB_DNN # runs the YuNet network
+	select BR2_PACKAGE_OPENCV4_LIB_OBJDETECT # cv::FaceDetectorYN
+	help
+	  The Real-Time Face Tracking Camera application: searches for a
+	  face with a pan/tilt camera, then tracks it (V4L2 camera, YuNet,
+	  servos through sysfs PWM). Installs /usr/bin/facetracker, the
+	  YuNet model, the service tools (servo_test, control_test,
+	  detect_test, capture_test) and the start script S90facetracker.
+
+comment "face-tracker needs OpenCV 4 and a toolchain w/ C++, threads"
+	depends on !BR2_PACKAGE_OPENCV4 || !BR2_INSTALL_LIBSTDCPP || \
+		!BR2_TOOLCHAIN_HAS_THREADS
