@@ -1,6 +1,6 @@
 # Verification (system tests)
 
-Each requirement from CLAUDE.md section 5, how it was checked, and the result.
+The requirements, how each one was checked, and the result.
 Methods (V-model): **T** = Test (measured), **D** = Demonstration (shown working), **I** = Inspection
 (code, logs or configuration read).
 
@@ -9,13 +9,45 @@ Timing requirements are judged on **p99** (max is reported too): Linux is soft r
 **Round 1** (2026-12-31): development build (cross-compiled, copied to the Pi, started over SSH).
 **Round 2** (Stage 7): the same tests repeated on the final image (Buildroot package, started at boot).
 
+## Requirements
+
+### Functional: "The system shall…"
+
+| ID | Requirement |
+|---|---|
+| FR-01 | Capture 640×480 frames from the USB camera |
+| FR-02 | Search: sweep the calibrated pan (180°) and tilt (90°–120°) range |
+| FR-03 | Wait for the servos to settle before analysing a search frame |
+| FR-04 | Detect human faces in the analysed frames |
+| FR-05 | Track the largest face when several are visible, and keep tracking the same target |
+| FR-06 | Track: move the servos to keep the face centred |
+| FR-07 | Return to Search after 2 s without a face |
+| FR-08 | Log per-frame timing (capture, detection, command) through syslog |
+| FR-09 | Log every state change and error through syslog |
+| FR-10 | Process at least 10 frames/s in Track mode |
+| FR-11 | Send the servo command ≤ 150 ms after frame capture |
+| FR-12 | Run the servo control loop every 20 ms |
+
+### Non-functional
+
+| ID | Requirement | Level | Reason |
+|---|---|---|---|
+| NFR-01 | Frontal face detected at 0.5–2 m in indoor lighting | SHALL | A face is ~50 px wide at 2 m; too small beyond ~3 m |
+| NFR-02 | One full search sweep ≤ 10 s | SHALL | ~8 positions × ~1 s (move, settle, detect) |
+| NFR-03 | Running ≤ 30 s after power-on | SHOULD | A standalone device should be ready soon after plug-in |
+
+FR-02: 180° and 90°–120° were the values planned before the hardware was assembled. Calibration set the
+real limits to 170° of pan (−85…+85°) and 75° of tilt (−30…+45°); the sweep covers that range.
+
 ## Summary
 
 | ID | Requirement | Method | Round 1 result | Pass |
 |---|---|---|---|---|
 | FR-12 | Control loop every 20 ms | T | p99 20.014 ms, max 20.127 ms, 0 overruns in 10 min under full CPU load; **round 2 (final image): p99 20.011, max 20.083 ms, 0 overruns** | ✅ |
+| FR-01 | Capture 640×480 frames | T | 300/300 frames received with `capture_test`, 0 lost, 0 corrupted; the program's start line in the log shows `camera 640x480 YUYV 25 fps` | ✅ |
 | FR-02 | Sweep the calibrated range | I | Positions pan ±19/±57°, tilt −9.5/+24.5° with a 56°×41° view cover pan −85…+85°, tilt −30…+45° (the calibrated limits) | ✅ |
 | FR-03 | Settle before analysing a search frame | I + T | Code: frames captured before "arrived + 0.2 s" are ignored; log: ~0.7 s per position | ✅ |
+| FR-04 | Detect faces in the frames | T | YuNet at 320×240, about 9 ms per frame; distances and scores: see NFR-01 | ✅ |
 | FR-05 | Largest face, then stay on the same target | T (unit) + D | Unit tests pass (largest, loyalty, jump limit); live two-person test **pending** (see below) | ⏳ |
 | FR-06 | Keep the face centred | D | Target found in 1430/1430 tracking frames; inside the dead zone 80 % of the time while walking | ✅ |
 | FR-08 | Per-frame timing via syslog | I | `/var/log/timing.csv`, one CSV line per frame (1502 lines in 60 s) | ✅ |
