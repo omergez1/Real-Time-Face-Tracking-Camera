@@ -8,7 +8,7 @@ Section 1 is the most important part of this file.
 ## 1. How we work together (read this first)
 
 I am **Omer**, the student and the **architect** of this project (Embedded Linux Bootcamp,
-lecturer: Allon Herman). You write the code. I must understand **every** design and
+final project). You write the code. I must understand **every** design and
 architecture decision and **every** line of code well enough to explain and defend it
 to the lecturer. A working project that I don't understand is a failed project.
 
@@ -128,7 +128,7 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
 
 ### Submission (instructions: `~/Downloads/SubmissionInstructions.pdf`)
 - Deadline **31/12/2026 17:00** (work may continue after it). 2 slides (project description; tools used and why)
-  to Ziv and Eli by **1/1/2027 08:00**. Presentation: 30 min (description, HW/SW interaction, architecture,
+  to the course staff by **1/1/2027 08:00**. Presentation: 30 min (description, HW/SW interaction, architecture,
   tools and why, development process, difficulties, **demo**); they may ask about any code.
 - Repo link to both of them (Omer sends it). A **readme.md in every main folder** (root, `app/`, `br2-external/`,
   `docs/`): done 2026-12-31.
@@ -136,7 +136,7 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
   model; README names the base (the course tarball) and how to apply it. Regenerate after any change (command in README).
 - Start at boot via `/etc/init.d/S90facetracker` (D-045); monit only if time is left. Keep `PwmChannel` (D-044).
 - Tools to justify (not taught): C++17 (OpenCV 4 has no C API; YuNet is C++ only), CMake, GoogleTest,
-  OpenCV/YuNet, raw V4L2, rt-tests/stress-ng. syslog/rsyslog/logrotate/cron and BR2_EXTERNAL: recommended/taught by Allon.
+  OpenCV/YuNet, raw V4L2, rt-tests/stress-ng. syslog/rsyslog/logrotate/cron and BR2_EXTERNAL: recommended/taught in the course.
 - **After submission (Omer asked):** explain how our CMake works (targets, find_package, toolchain file,
   FetchContent), RAII in depth, and the deep walkthrough of the capture code.
 
@@ -245,7 +245,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
    on the final image: FR-12 p99 20.011 ms, FR-10 25 fps, FR-11 p99 58.3 ms. READMEs in root, app/,
    br2-external/, docs/. `facetracker.patch` (D-043 + D-060: includes app/ text, the model copied separately).
    Pi IP now 192.168.68.105 (new image, Wi-Fi configured on the card).
-   - **Still open:** FR-05 with a second person; the 2 slides (Ziv, Eli, 1/1 08:00); Stage 5/6 understanding
+   - **Still open:** FR-05 with a second person; the 2 slides (1/1 08:00); Stage 5/6 understanding
      questions (the two main.cpp walkthrough questions: SIGUSR1 vs exit(1); no try/catch in startThread);
      the rest of the top-down walkthrough (main() → vision → state machine → control).
    - **After submission:** analyse the pan swing (log the commanded angle, measure the servo lag); servo

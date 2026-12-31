@@ -13,7 +13,7 @@ Everything runs on a custom **Buildroot** Linux image for the Raspberry Pi 5:
 
 There is no cloud and no custom kernel driver.
 
-Embedded Linux Bootcamp final project, Omer Gez (lecturer: Allon Herman).
+Embedded Linux Bootcamp final project, Omer Gez.
 
 ## How it works
 
