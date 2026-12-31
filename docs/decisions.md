@@ -548,3 +548,18 @@ threads (the same reason Control never calls syslog(), D-013). (b) would flood t
 block the Vision thread.
 Consequences: one line in the overlay's /etc/rsyslog.d/facetracker.conf. SSH sessions don't get these
 lines (`tail -f` there).
+
+## D-060: The patch also contains the program's source code (app/), except the model file
+Date: 2026-12-31 · Stage: submission
+Context: D-043's patch covered `rpi-buildroot-2026.08`, `br2-external` and the `Makefile`. But our
+package builds from `app/` (D-055), so the patch alone couldn't build the image. `app/` is text, except
+the YuNet model (binary), which a text patch can't contain.
+Options: (a) no `app/` in the patch; copy `app/` from the repo  (b) `app/`'s text files in the patch,
+only the model copied separately  (c) everything with `git diff --binary`, applied with `git apply`
+Decision: (b)
+Why: the graders get all source code in the patch (they may ask about any code), it still applies with
+the classic `patch -p1`, and only one documented file is missing. The repo link has everything anyway.
+Consequences: `git diff 23c32637 HEAD -- rpi-buildroot-2026.08 br2-external Makefile app
+':(exclude)app/models' ':(exclude)*.gitkeep'`; the `.gitkeep` placeholders of the repo's first commit
+are excluded because the real tarball doesn't have them. Tested: applied to the tarball's tree alone,
+cleanly; the result is identical to the repo after copying the model.

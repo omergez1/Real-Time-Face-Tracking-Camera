@@ -98,7 +98,7 @@ Consequences:
 **Last updated: 2026-12-31.** Keep this section current at the end of every step, so a new
 session (or a fresh clone after a VM crash) knows exactly where we are.
 
-### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) DONE ✅, Stage 5 (Search) in progress (branch `stage5/search`)
+### Where we are: Stage 1 DONE ✅, Stage 2 DONE ✅, Stage 3 (Vision) DONE ✅, Stage 4 (Tracking) DONE ✅, Stage 5 (Search) DONE ✅, Stage 6 (Integration) DONE ✅ (branch `stage6/integration`)
 - **PDR done** (lecturer's notes applied: FR-10..12 with numbers, no "start at boot" FR,
   syslog instead of a logger thread). **All hardware has arrived** and matches section 6
   (GPIO12/13 preferred, other PWM-capable pins acceptable). Pan/tilt bracket assembled with
@@ -131,9 +131,9 @@ session (or a fresh clone after a VM crash) knows exactly where we are.
   to Ziv and Eli by **1/1/2027 08:00**. Presentation: 30 min (description, HW/SW interaction, architecture,
   tools and why, development process, difficulties, **demo**); they may ask about any code.
 - Repo link to both of them (Omer sends it). A **readme.md in every main folder** (root, `app/`, `br2-external/`,
-  `docs/`): missing so far.
-- Buildroot changes as a **patch** (D-043): `git diff 23c32637 HEAD -- rpi-buildroot-2026.08 br2-external Makefile`;
-  README names the base (the course tarball). Generate it at the end.
+  `docs/`): done 2026-12-31.
+- Buildroot changes as a **patch** (D-043, D-060): `facetracker.patch` in the repo root, includes `app/` except the
+  model; README names the base (the course tarball) and how to apply it. Regenerate after any change (command in README).
 - Start at boot via `/etc/init.d/S90facetracker` (D-045); monit only if time is left. Keep `PwmChannel` (D-044).
 - Tools to justify (not taught): C++17 (OpenCV 4 has no C API; YuNet is C++ only), CMake, GoogleTest,
   OpenCV/YuNet, raw V4L2, rt-tests/stress-ng. syslog/rsyslog/logrotate/cron and BR2_EXTERNAL: recommended/taught by Allon.
@@ -148,7 +148,7 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
 ### Development setup (Pi access)
 - Pi on Wi-Fi; the PC must be on the **same Wi-Fi** (the PC's wired network `192.168.1.x` is a
   different router than the Wi-Fi `192.168.68.x`). Pi IP is DHCP: read it in minicom with
-  `ip addr show wlan0` (last seen `192.168.68.113`, 2026-12-31).
+  `ip addr show wlan0` (last seen `192.168.68.105`, 2026-12-31, new image).
 - Serial console: `sudo minicom -D /dev/ttyUSB0 -b 115200`. Login `root` / `root`.
 - SSH: key login from the VM (`ssh root@<pi-ip>`). Claude runs read-only checks over SSH; anything
   that changes the Pi is announced first.
@@ -238,8 +238,19 @@ decoding on the Pi (less CPU, less latency); ~18 MB/s over USB 2.0 is fine. Deci
      (3) Stage 6: Buildroot package + `S90facetracker` + nano, one rebuild; top-down code walkthrough
      (main -> capture -> vision + state machine -> control) during the build. (4) Stage 7: official
      measurements repeated on the final image + verification table. (5) READMEs, patch (D-043), slides.
-5. **Packages to add at the next image rebuild:** `nano` (`BR2_PACKAGE_NANO`): an easier editor than
-   BusyBox `vi` for a customer editing `/etc/facetracker.conf`.
+5. **Stage 6 (integration) DONE (2026-12-31), branch `stage6/integration`:** app package `face-tracker`
+   (SITE_METHOD local, D-055), installs facetracker + tools + model (D-056), `S90facetracker` with a simple
+   restart loop (D-057, D-058), warnings/errors to the serial console via rsyslog (D-059), nano. Incremental
+   build ~10 min, flashed. Power-on → first move **23 s** (log via the Pi 5 RTC + stopwatch, NFR-03). Round 2
+   on the final image: FR-12 p99 20.011 ms, FR-10 25 fps, FR-11 p99 58.3 ms. READMEs in root, app/,
+   br2-external/, docs/. `facetracker.patch` (D-043 + D-060: includes app/ text, the model copied separately).
+   Pi IP now 192.168.68.105 (new image, Wi-Fi configured on the card).
+   - **Still open:** FR-05 with a second person; the 2 slides (Ziv, Eli, 1/1 08:00); Stage 5/6 understanding
+     questions (the two main.cpp walkthrough questions: SIGUSR1 vs exit(1); no try/catch in startThread);
+     the rest of the top-down walkthrough (main() → vision → state machine → control).
+   - **After submission:** analyse the pan swing (log the commanded angle, measure the servo lag); servo
+     power detection (divider → GPIO); tuning parameters into the config file; a clearer "model file not
+     found" message; maybe start S90 before the network; CMake / RAII / capture-code explanations.
 5. Later product items: Wi-Fi setup in the build without the password in the repo; `auto eth0`
    only if Ethernet is used; maybe mDNS (`facetracker.local`); decide on the `root` password.
 
