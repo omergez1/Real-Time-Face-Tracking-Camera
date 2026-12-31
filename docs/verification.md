@@ -48,7 +48,7 @@ real limits to 170° of pan (−85…+85°) and 75° of tilt (−30…+45°); th
 | FR-02 | Sweep the calibrated range | I | Positions pan ±19/±57°, tilt −9.5/+24.5° with a 56°×41° view cover pan −85…+85°, tilt −30…+45° (the calibrated limits) | ✅ |
 | FR-03 | Settle before analysing a search frame | I + T | Code: frames captured before "arrived + 0.2 s" are ignored; log: ~0.7 s per position | ✅ |
 | FR-04 | Detect faces in the frames | T | YuNet at 320×240, about 9 ms per frame; distances and scores: see NFR-01 | ✅ |
-| FR-05 | Largest face, then stay on the same target | T (unit) + D | Unit tests pass (largest, loyalty, jump limit); live two-person test **pending** (see below) | ⏳ |
+| FR-05 | Largest face, then stay on the same target | T (unit) + D | Unit tests pass. Live with two people: the larger face was picked; the target was kept in one run, but **switched to the other person** in another, after 4 missed frames (see below) | ⚠️ partly |
 | FR-06 | Keep the face centred | D | Target found in 1430/1430 tracking frames; inside the dead zone 80 % of the time while walking | ✅ |
 | FR-08 | Per-frame timing via syslog | I | `/var/log/timing.csv`, one CSV line per frame (1502 lines in 60 s) | ✅ |
 | FR-10 | ≥ 10 frames/s in Track | T | 25.0 frames/s (every camera frame), worst second 24; round 2: 25.0 | ✅ |
@@ -135,7 +135,30 @@ Distances other than 3.5 m are estimated from the face width (width ∝ 1/distan
 - 2026-12-31: a face photo on a phone screen as the second face was **never detected** (always
   1 face). A phone face is ~3–4 cm wide: at 1.5 m that is ~15 px in the image, ~7 px in YuNet's
   320×240 input, far below the ~27 px smallest face seen working; closer, glare likely stopped it.
-- Pending: the live test with a second person.
+- 2026-12-31, live with a second person (final image; the recorded runs used a test build that also saves
+  pictures). Distances are approximate.
+  - Run A (40 s): two faces visible at the pick; the larger one (~1.5 m against ~2.5 m) was picked and kept
+    until that person turned away (observed; the log can't tell who a face belongs to). Then no face was
+    found for 2 s, so it went back to Search (FR-07).
+  - Recorded run (20 s): only one face was detected at the pick, so that person became the target. The camera
+    turned towards them, the picture blurred, and no face was found in 4 frames. The next face found belonged
+    to the **other person**, 166 px away and inside the grown limit (~217 px), so the target switched.
+  - Another 20 s run (no pictures) probably also switched: for 3 frames only face(s) outside the limit were
+    found and refused, then the limit had grown enough and a face 127 px away was accepted (width 47 -> 77 px).
+- One person, room light off, 3 recorded starts of 12 s: in both starts where the face was near the edge, it
+  was lost within 0.25 s of the pick (2 and 6 frames) while the camera turned, and found again. In the start
+  where it was near the centre, it was not lost during the first second.
+- All logs together (24 starts, before these 3): the face was lost for 3 or more frames in a row within 1 s in
+  6 of 12 starts near the edge, and in 4 of 12 other starts. In some older runs the person was moving or
+  hiding on purpose, so these numbers only show a tendency.
+- Causes:
+  1. Motion blur: the camera turns up to 100°/s, and the pictures taken during the turn are blurred. Low light
+     probably makes it worse (the camera also dropped from 25 to ~20 frames/s in two of the dark starts).
+  2. The target's last position is kept in image pixels and is not corrected for the camera's own turn. So
+     during a turn the right face can be refused as "too far" (seen in the pictures), and another person's
+     face can be nearer to the old position.
+- **Known limitation**, not fixed in this version. Planned, one at a time with the same recording: correct the
+  last position with the angle history (D-050), let the limit grow later, turn more slowly, better light.
 
 ### Faults and shutdown (Fault state, FR-09)
 Expected for every fault: a `LOG_ERR` line in `/var/log/tracker.log` (and on stderr), exit code 1,
