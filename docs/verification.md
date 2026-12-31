@@ -73,10 +73,13 @@ Distances other than 3.5 m are estimated from the face width (width ∝ 1/distan
 - Round 2 (final image, started with `/etc/init.d/S90facetracker start`, 60 s): 1439 frames in
   Track/Lost over 57.5 s = 25.0 frames/s; target found in 97 %. Latency avg 39.8, **p99 58.3**, max 58.8 ms.
   Detection avg 9.2, p99 11.0 ms. Control period p99 20.025, max 20.042 ms, 0 overruns.
-- Why the latency spread differs between runs: frames come every 40 ms and Control ticks every 20 ms,
-  both on steady clocks, so within one run each frame waits about the same time (0–20 ms) for the next
-  tick. That phase is set by chance at start-up: round 1 had short waits (narrow, 42–45 ms), round 2 a
-  wider spread (up to 58 ms). Both are far below 150 ms.
+- Why the latency differs between runs and within a run: frames come about every 40 ms and Control ticks
+  every 20 ms, from two different clocks (the camera's and the Pi's). Where a frame lands between two ticks
+  is set by chance at start-up and then drifts slowly (~0.06 ms per second in our logs). A frame that is
+  ready just before a tick waits almost nothing; one that just misses it waits for the next one, up to
+  20 ms more. In round 2 the latency was mostly 35–38 ms, with jumps to 57–58 ms for frames that just missed
+  a tick (mostly 20–30 s into the run); that is the p99 of 58.3 ms. The worst case is still far below 150 ms.
+  (Corrected 2026-12-31: an earlier version said the wait is constant within a run.)
 
 ### FR-05 / FR-07: re-finding a target after a short miss (D-054 check)
 - Setup: `facetracker` 60 s; Omer hides his face ~1 s and takes one step sideways, several times.
