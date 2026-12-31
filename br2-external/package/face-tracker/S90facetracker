@@ -1,0 +1,85 @@
+#!/bin/sh
+#
+# Starts the face tracker at boot (D-057) and restarts it after a fault (D-058).
+#
+# "start" runs a small loop in the background (this same script, action "supervise"). The loop
+# starts /usr/bin/facetracker and waits until it exits:
+#   exit code 0 (stopped cleanly by SIGTERM/SIGHUP/SIGINT): the loop ends, no restart;
+#   any other code (fault = 1, a crash = 128 + signal): log a warning, wait 5 s, start again.
+# "stop" first kills the loop (so it can't start the program again), then stops facetracker
+# with SIGTERM and waits for its clean shutdown (PWM off, camera closed).
+
+DAEMON="facetracker"
+DAEMON_PATH="/usr/bin/$DAEMON"
+LOOP_PIDFILE="/var/run/$DAEMON-loop.pid"   # PID of the restart loop
+SELF="/etc/init.d/S90facetracker"          # full path: $0 may be relative when run by hand
+RESTART_DELAY_S=5
+STOP_TIMEOUT_S=10
+
+# True while a live facetracker exists. -t only tests, it sends nothing. Unlike `pidof`, it
+# skips zombies (an exited process whose parent hasn't collected its exit code yet).
+is_running() {
+	start-stop-daemon -K -t -q -x "$DAEMON_PATH"
+}
+
+supervise() {
+	while true; do
+		"$DAEMON_PATH" >/dev/null 2>&1   # its messages are in syslog already
+		code=$?
+		[ "$code" -eq 0 ] && break       # stopped cleanly: don't restart
+		# local0 goes to /var/log/tracker.log, next to the program's own messages.
+		logger -t S90facetracker -p local0.warning \
+			"$DAEMON exited with code $code, restarting in $RESTART_DELAY_S s"
+		sleep "$RESTART_DELAY_S"
+	done
+	rm -f "$LOOP_PIDFILE"
+}
+
+start() {
+	printf 'Starting %s: ' "$DAEMON"
+	# -b: run in the background, detached from the terminal (setsid), so a closing SSH
+	#     session doesn't send it SIGHUP.  -m -p: write the loop's PID into LOOP_PIDFILE.
+	start-stop-daemon -S -q -b -m -p "$LOOP_PIDFILE" -x /bin/sh -- "$SELF" supervise
+	status=$?
+	if [ "$status" -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+	return "$status"
+}
+
+stop() {
+	printf 'Stopping %s: ' "$DAEMON"
+	# 1. Kill the loop first, so it can't start the program again.
+	start-stop-daemon -K -q -p "$LOOP_PIDFILE"
+	rm -f "$LOOP_PIDFILE"
+	# 2. Ask facetracker to shut down cleanly (it may not run: e.g. during the 5 s pause).
+	start-stop-daemon -K -q -x "$DAEMON_PATH" -s TERM
+	# 3. start-stop-daemon returns at once: wait until the program has really exited.
+	waited=0
+	while is_running && [ "$waited" -lt "$STOP_TIMEOUT_S" ]; do
+		sleep 1
+		waited=$((waited + 1))
+	done
+	if is_running; then
+		echo "FAIL (still running after $STOP_TIMEOUT_S s)"
+		return 1
+	fi
+	echo "OK"
+}
+
+restart() {
+	stop
+	start
+}
+
+case "$1" in
+	start|stop|restart)
+		"$1";;
+	supervise)
+		supervise;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+esac

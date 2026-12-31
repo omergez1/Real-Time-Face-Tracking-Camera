@@ -529,5 +529,22 @@ with no one logged in. (c) means replacing the whole inittab and restarts with n
 extra package and config. Same idea as systemd's `Restart=on-failure`.
 Consequences: exit code 0 (stopped by SIGTERM/SIGHUP/SIGINT) → no restart; anything else (fault 1,
 a crash 128+N, even `kill -9`) → `logger` a warning, wait 5 s, start again. The right way to stop
-the service is `/etc/init.d/S90facetracker stop`, which stops the loop first. A permanent problem
+the service is `/etc/init.d/S90facetracker stop`: it kills the loop first, then sends SIGTERM to
+facetracker and waits for its clean shutdown. A first version passed the stop signal *through* the
+loop (trap + background `wait`); Omer chose this simpler form, where every line does one obvious
+thing, with the same behaviour. A permanent problem
 (e.g. a broken config) retries every 5 s, each time with one clear error line.
+
+## D-059: Warnings and errors also go to the serial console, through rsyslog
+Date: 2026-12-31 · Stage: 6
+Context: under the start script the program's own stderr goes to /dev/null; problems (camera
+missing, restarts) were only visible in /var/log/tracker.log.
+Options: (a) syslog only (`tail -f /var/log/tracker.log`)  (b) the program's stderr to /dev/console
+(c) an rsyslog rule: local0 warnings and errors also to /dev/console
+Decision: (c), plus the `tail -f` hint in the README
+Why: someone with a serial cable sees faults and restarts at once, normal Search/Track lines stay
+out of the console. A serial write can block (115 200 baud); with (c) only rsyslogd waits, never our
+threads (the same reason Control never calls syslog(), D-013). (b) would flood the console and could
+block the Vision thread.
+Consequences: one line in the overlay's /etc/rsyslog.d/facetracker.conf. SSH sessions don't get these
+lines (`tail -f` there).

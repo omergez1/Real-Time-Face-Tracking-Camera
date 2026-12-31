@@ -20,4 +20,11 @@ FACE_TRACKER_DEPENDENCIES = opencv4
 # The install rules in app/CMakeLists.txt (D-056) put the programs in /usr/bin
 # and the model in /usr/share/facetracker/.
 
+# The start script with the restart loop (D-057, D-058). Buildroot calls this hook only
+# when the init system is BusyBox or SysV init (ours: BusyBox).
+define FACE_TRACKER_INSTALL_INIT_SYSV
+	$(INSTALL) -D -m 0755 $(FACE_TRACKER_PKGDIR)/S90facetracker \
+		$(TARGET_DIR)/etc/init.d/S90facetracker
+endef
+
 $(eval $(cmake-package))
