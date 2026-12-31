@@ -486,3 +486,48 @@ After a long miss, holding on can't keep the target anyway: 2 s later Search -> 
 largest face. (a) keeps "nearest face first", which (b) would lose. One-line change.
 Consequences: if the target leaves and another person is in view, the camera switches to them
 after roughly 1 s instead of 2 s. Tests: 88.
+
+## D-055: The app package builds from the repo's own app/ folder (SITE_METHOD = local)
+Date: 2026-12-31 · Stage: 6
+Context: Buildroot needs to know where to get the source of our package `face-tracker`.
+Options: (a) `local`: copy `app/` from the repo  (b) `git`: clone a tagged version from GitHub
+Decision: (a)
+Why: the repo already contains everything (Buildroot included), so the code in the repo is the
+product; no network and no release tags needed during the build.
+Consequences: Buildroot doesn't notice later changes in `app/`: run `make face-tracker-rebuild`,
+then `make`, after a code change (documented in the README).
+
+## D-056: The package installs facetracker, the model and the service tools
+Date: 2026-12-31 · Stage: 6
+Context: what goes into the image besides the program itself.
+Options: (a) only `facetracker` + the YuNet model  (b) also `servo_test`, `control_test`,
+`detect_test`, `capture_test`
+Decision: (b)
+Why: a technician needs `servo_test` to calibrate a new servo; the round 2 verification needs
+`control_test` (FR-12) and `detect_test` (NFR-01) on the final image. About 300 KB.
+Consequences: binaries in `/usr/bin`, the model in `/usr/share/facetracker/`. `/etc/facetracker.conf`
+stays in the rootfs overlay (a product setting, D-033).
+
+## D-057: The package installs the start script S90facetracker
+Date: 2026-12-31 · Stage: 6
+Context: the init script can come from the package or from the rootfs overlay.
+Options: (a) the package (`FACE_TRACKER_INSTALL_INIT_SYSV`, Buildroot's convention)  (b) the overlay
+Decision: (a)
+Why: the script belongs to the program: with the package disabled, no script is left behind that
+starts a program that doesn't exist.
+Consequences: the script lives in `br2-external/package/face-tracker/`.
+
+## D-058: The start script restarts the program after a fault (restart loop)
+Date: 2026-12-31 · Stage: 6
+Context: test 7b: after a camera unplug the program exits with code 1 and nothing starts it again;
+the device stays dead until a reboot.
+Options: (a) start once (start-stop-daemon)  (b) a small restart loop in the start script
+(c) BusyBox inittab `respawn`  (d) monit
+Decision: (b)
+Why: the device recovers by itself from a bumped USB cable, a rare crash or a slow camera at boot,
+with no one logged in. (c) means replacing the whole inittab and restarts with no pause; (d) is an
+extra package and config. Same idea as systemd's `Restart=on-failure`.
+Consequences: exit code 0 (stopped by SIGTERM/SIGHUP/SIGINT) → no restart; anything else (fault 1,
+a crash 128+N, even `kill -9`) → `logger` a warning, wait 5 s, start again. The right way to stop
+the service is `/etc/init.d/S90facetracker stop`, which stops the loop first. A permanent problem
+(e.g. a broken config) retries every 5 s, each time with one clear error line.

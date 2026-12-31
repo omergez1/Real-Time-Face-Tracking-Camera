@@ -10,6 +10,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)       # plain -std=c++17, not GNU extensions
 
 add_compile_options(-Wall -Wextra -Wpedantic)
 
+# Standard install folders (D-056): CMAKE_INSTALL_BINDIR = bin, CMAKE_INSTALL_DATADIR = share.
+# Buildroot installs with prefix /usr into the image, so they become /usr/bin and /usr/share.
+include(GNUInstallDirs)
+
 # Pure logic, no hardware: used by the Pi program and by the unit tests.
 add_library(servo_mapping STATIC src/servo_mapping.cpp)
 target_include_directories(servo_mapping PUBLIC src)
@@ -54,6 +58,9 @@ target_link_libraries(control_loop PUBLIC controller servo_mapping pwm_channel t
 add_executable(control_test src/control_test.cpp)
 target_link_libraries(control_test PRIVATE control_loop config)
 
+# Service tools without OpenCV (D-056): calibration and the FR-12 measurement on the device.
+install(TARGETS servo_test control_test RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 # Camera capture with raw V4L2 (D-022, D-036). No OpenCV; compiles on the PC too,
 # but it needs a real camera, so it is tested on the Pi with capture_test.
 add_library(v4l2_capture STATIC src/v4l2_capture.cpp)
@@ -83,6 +90,12 @@ if(OpenCV_FOUND)
                           thread_slots ${OpenCV_LIBS})
     add_executable(facetracker src/main.cpp)
     target_link_libraries(facetracker PRIVATE vision control_loop v4l2_capture config)
+
+    # The product and the OpenCV tools (D-056). The model goes where main.cpp looks for it
+    # (kDefaultModelPath: /usr/share/facetracker/face_detection_yunet_2023mar.onnx).
+    install(TARGETS facetracker detect_test capture_test RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES models/face_detection_yunet_2023mar.onnx
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/facetracker)
 else()
     message(STATUS "OpenCV not found: skipping the OpenCV programs (they are built for the Pi)")
 endif()
